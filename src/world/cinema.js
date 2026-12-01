@@ -9,9 +9,9 @@ const mk = (fragmentShader, uniforms) => new THREE.ShaderMaterial({ vertexShader
 export class Cinema {
   constructor(r) {
     this.r = r; this.q = new FullScreenQuad(); this.dof = 0; this.focus = 18; this.flou = 0; this.vitesse = 0; this.force = 1;
-    this.pre = mk(`varying vec2 vUv; uniform sampler2D t,d; uniform float near,far,focus,dof,flou;
+    this.pre = mk(`varying vec2 vUv; uniform sampler2D t,d; uniform float near,far,focus,dof,flou,bande;
 float z(float x){ float n=x*2.-1.; return 2.*near*far/(far+near-n*(far-near)); }
-void main(){ vec3 c=min(texture2D(t,vUv).rgb,vec3(14.)); float dist=z(texture2D(d,vUv).x); float a=abs(dist-focus)/max(dist,.01); gl_FragColor=vec4(c,clamp(max(a*dof,flou),0.,1.)); }`, { t: null, d: null, near: .1, far: 900, focus: 18, dof: 0, flou: 0 });
+void main(){ vec3 c=min(texture2D(t,vUv).rgb,vec3(14.)); float dist=z(texture2D(d,vUv).x); float a=max(abs(dist-focus)-bande,0.)/max(dist,.01); gl_FragColor=vec4(c,clamp(max(a*dof,flou),0.,1.)); }`, { t: null, d: null, near: .1, far: 900, focus: 18, dof: 0, flou: 0, bande: 0 });
     this.gather = mk(`varying vec2 vUv; uniform sampler2D t; uniform vec2 px; uniform float rayon; uniform int n;
 void main(){ vec4 c=texture2D(t,vUv); vec3 s=c.rgb; float w=1.; float a=6.2831*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))), R=rayon*c.a;
  if(R>.6){ for(int i=1;i<40;i++){ if(i>=n)break; float f=sqrt(float(i)/float(n)); a+=2.39996; vec2 o=vec2(cos(a),sin(a))*f*R*px; vec4 k=texture2D(t,vUv+o); float m=smoothstep(f*c.a*.55-.02,f*c.a+.02,k.a); float l=1.+min(dot(k.rgb,vec3(.33)),6.)*.5; s+=k.rgb*m*l; w+=m*l; } }
@@ -53,7 +53,7 @@ void main(){ vec2 u=lens(vUv,-.035-.10*vit); vec3 c; float j=h(gl_FragCoord.xy+f
     r.setRenderTarget(this.a); r.render(scene, cam); r.autoClear = false;
     const on = opt.dof && (this.dof > .01 || this.flou > .01);
     if (on) {
-      const u = pre.uniforms; u.t.value = this.a.texture; u.d.value = this.a.depthTexture; u.near.value = cam.near; u.far.value = cam.far; u.focus.value = this.focus; u.dof.value = this.dof; u.flou.value = this.flou;
+      const u = pre.uniforms; u.t.value = this.a.texture; u.d.value = this.a.depthTexture; u.near.value = cam.near; u.far.value = cam.far; u.focus.value = this.focus; u.dof.value = this.dof; u.flou.value = this.flou; u.bande.value = this.bande ?? 0;
       this.passe(pre, this.b);
       const g = gather.uniforms; g.t.value = this.b.texture; g.px.value.set(1 / this.b.width, 1 / this.b.height); g.rayon.value = this.h * .0125 * (1 + this.flou * 1.4); g.n.value = opt.taps; this.passe(gather, this.c);
     }

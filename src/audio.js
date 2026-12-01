@@ -113,7 +113,7 @@ export class Sound {
       const r = await fetch(url, { method: 'HEAD' }).catch(() => null);
       if (!r?.ok || !/^(audio|video|application\/ogg)/.test(r.headers.get('content-type') ?? '')) continue;
       const a = new Audio(url); a.loop = true; a.preload = 'auto';
-      const g = this.ctx.createGain(); g.gain.value = .55; this.ctx.createMediaElementSource(a).connect(g); g.connect(this.music);
+      const g = this.ctx.createGain(); g.gain.value = 1; this.ctx.createMediaElementSource(a).connect(g); g.connect(this.music);
       try { await a.play(); this.piste = a; return true; } catch { return false; }
     }
     return false;
@@ -161,6 +161,18 @@ export class Sound {
     this.burst(a ? 2300 : 1900, 8, .32 * k, .035, t + .021);
     this.ping(a ? 210 : 175, .16 * k, .09, t);
     if (strong > .6) this.ping(98, .28 * strong, .5, t);
+  }
+
+  // Cran de la molette : clapet qui frappe une goupille (le « clic-clic » d'une roue qu'on fait tourner).
+  // Gros cran à chaque année, petits crans entre deux ; la hauteur monte avec la vitesse.
+  cran(fort = 1, vitesse = 0) {
+    if (!this.on) return;
+    const now = this.ctx.currentTime; if (now - (this.dernierCran ?? 0) < (fort ? .022 : .045)) return; this.dernierCran = now;
+    const t = now + .004, v = Math.min(1, vitesse), p = (1 + v * .18) * (.97 + Math.random() * .06), k = fort ? 1 : .38;
+    this.burst(5200 * p, 1.2, .5 * k, .007, t);
+    this.ping(1720 * p, .11 * k, .028, t, 'triangle');
+    this.ping(2890 * p, .05 * k, .018, t);
+    if (fort) { this.ping(150 * p, .22, .05, t); this.burst(900 * p, 3, .18, .03, t + .002); }
   }
 
   bell(step = 0) {
@@ -216,19 +228,42 @@ export class Sound {
   }
 }
 
-// Guide vocal (lecture à voix haute par le navigateur)
+// Guide vocal : narration enregistrée (voix d'homme, public/voix/), sinon synthèse du navigateur.
+const HOMMES = /thomas|paul|henri|claude|nicolas|daniel|mathieu|antoine|r[ée]mi|jean|gr[ée]goire|fabrice|olivier|vincent|male|homme|guy/i;
+const FEMMES = /amelie|am[ée]lie|audrey|aur[ée]lie|marie|julie|hortense|denise|virginie|c[ée]line|chantal|female|femme|google fran/i;
+let voixNav = null;
+function choisirVoix() {
+  const fr = speechSynthesis.getVoices().filter((v) => /^fr/i.test(v.lang));
+  return fr.find((v) => HOMMES.test(v.name) && /fr-FR/i.test(v.lang)) ?? fr.find((v) => HOMMES.test(v.name)) ?? fr.find((v) => !FEMMES.test(v.name)) ?? fr[0] ?? null;
+}
+if ('speechSynthesis' in window) { voixNav = choisirVoix(); speechSynthesis.addEventListener?.('voiceschanged', () => { voixNav = choisirVoix(); }); }
+
 export const voice = {
-  dispo: 'speechSynthesis' in window,
-  lire(texte, sound, fin) {
-    if (!this.dispo) return;
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(texte);
-    u.lang = 'fr-FR'; u.rate = .96;
-    const v = speechSynthesis.getVoices().find((x) => x.lang?.startsWith('fr'));
-    if (v) u.voice = v;
-    sound.setDuck(.3);
-    u.onend = u.onerror = () => { sound.setDuck(1); fin?.(); };
-    speechSynthesis.speak(u);
+  dispo: true, piste: null, jeton: 0,
+  // morceaux : liste d'URL (narration enregistrée) ; texte : repli si un fichier manque.
+  async lire({ morceaux, texte }, sound, fin) {
+    this.stop(sound); const j = ++this.jeton; sound.setDuck(.25);
+    const finir = () => { if (j !== this.jeton) return; sound.setDuck(1); this.piste = null; fin?.(); };
+    for (const url of morceaux) {
+      const ok = await new Promise((r) => {
+        const a = (this.piste = new Audio(url)); a.volume = Math.min(1, .35 + (sound.s.volEffets ?? .7));
+        a.onended = () => r(true); a.onerror = () => r(false); a.play().catch(() => r(false));
+      });
+      if (j !== this.jeton) return;
+      if (!ok) { this.parler(texte, j, finir); return; }
+    }
+    finir();
   },
-  stop(sound) { if (this.dispo) speechSynthesis.cancel(); sound.setDuck(1); },
+  // Repli : synthèse du navigateur, phrase par phrase (Chrome coupe les énoncés longs).
+  parler(texte, j, finir) {
+    if (!('speechSynthesis' in window)) { finir(); return; }
+    const phrases = texte.match(/[^.!?:;]+[.!?:;]*/g) ?? [texte]; let i = 0;
+    const suite = () => {
+      if (j !== this.jeton) return; if (i >= phrases.length) { finir(); return; }
+      const u = new SpeechSynthesisUtterance(phrases[i++].trim()); u.lang = 'fr-FR'; u.rate = .95; u.pitch = .82;
+      if (voixNav) u.voice = voixNav; u.onend = suite; u.onerror = finir; speechSynthesis.speak(u);
+    };
+    speechSynthesis.cancel(); suite();
+  },
+  stop(sound) { this.jeton++; if (this.piste) { this.piste.pause(); this.piste = null; } if ('speechSynthesis' in window) speechSynthesis.cancel(); sound?.setDuck(1); },
 };

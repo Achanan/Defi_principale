@@ -46,7 +46,7 @@ export class DialScene {
     this.w = world; this.dof = 0; this.mise = 10;
     this.scene = new THREE.Scene(); this.camera = new THREE.PerspectiveCamera(45, 1, .1, 200);
     this.pos = 2026 - Y0; this.target = this.pos; this.last = Math.round(this.pos); this.dive = 0; this.intro = 0; this.reveal = 0; this.revele = false;
-    this.px = 0; this.py = 0; this.onTick = () => {};
+    this.px = 0; this.py = 0; this.onTick = () => {}; this.onCran = () => {}; this.lastQ = Math.round(this.pos * 4); this.vit = 0;
 
     // Le trou noir est tracé à part, en résolution réduite, puis affiché en fond.
     this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
@@ -121,8 +121,11 @@ export class DialScene {
   holeScreen(w, h) { const p = new THREE.Vector3(0, 0, 0).project(this.camera); return { x: (p.x + 1) / 2 * w, y: (1 - p.y) / 2 * h }; }
 
   update(t, dt) {
-    this.pos += (this.target - this.pos) * (1 - Math.exp(-dt * 9)); const n = Math.round(this.pos), calm = this.w.calm;
-    if (n !== this.last && n >= 0 && n < N) { this.last = n; this.onTick(Y0 + n); }
+    const p0 = this.pos; this.pos += (this.target - this.pos) * (1 - Math.exp(-dt * 9)); const n = Math.round(this.pos), calm = this.w.calm;
+    this.vit = dt > 0 ? Math.min(1, Math.abs(this.pos - p0) / dt / 14) : 0;
+    // Crans : un fort à chaque année, trois légers entre deux, comme une roue à cliquet.
+    const qn = Math.round(this.pos * 4); if (qn !== this.lastQ) { this.lastQ = qn; if (qn % 4 && qn > 0 && qn < (N - 1) * 4) this.onCran(this.vit); }
+    if (n !== this.last && n >= 0 && n < N) { this.last = n; this.onTick(Y0 + n, this.vit); }
     this.reveal += ((this.revele ? 1 : 0) - this.reveal) * (1 - Math.exp(-dt * (calm ? 60 : 2.2))); const rv = this.reveal;
     this.ring.rotation.y = -this.pos * STEP + (1 - rv) * 1.4; this.ring.scale.setScalar(1 + (1 - rv) * 1.1); this.ring.position.y = -(1 - rv) * 3.4;
     this.needle.position.y = 1.42 + Math.sin(t * 2.2) * .025; this.needle.rotation.y = t * .8;

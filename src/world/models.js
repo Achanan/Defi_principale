@@ -36,10 +36,10 @@ export function planetMaterial({ carte = null, teinte = '#ffffff', relief = 1.3,
   return new THREE.ShaderMaterial({
     defines: { ...(carte ? { CARTE: 1 } : {}), ...(terre ? { TERRE: 1 } : {}) },
     uniforms: { ca: { value: new THREE.Color(a) }, cb: { value: new THREE.Color(b) }, cc: { value: new THREE.Color(c) }, cr: { value: new THREE.Color(rim) }, te: { value: new THREE.Color(teinte) }, map: { value: carte ? texture(carte) : null }, nuit: { value: terre ? texture('earth_nightmap') : null }, nuages: { value: terre ? texture('earth_clouds', false) : null },
-      mer: { value: mer }, bandes: { value: bandes }, seed: { value: seed }, sc: { value: scale }, t: { value: 0 }, rel: { value: relief }, coeur: { value: coeur } },
+      mer: { value: mer }, bandes: { value: bandes }, seed: { value: seed }, sc: { value: scale }, t: { value: 0 }, rel: { value: relief }, coeur: { value: coeur }, fond: { value: 1 } },
     vertexShader: 'varying vec3 vO,vN,vW,vT; varying vec2 vU; void main(){ vU=uv; vO=normalize(position); vN=normalize(mat3(modelMatrix)*normal); vT=normalize(mat3(modelMatrix)*cross(vec3(0.,1.,0.),normal)+vec3(1e-5)); vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }',
     fragmentShader: /* glsl */`${NOISE}
-uniform vec3 ca,cb,cc,cr,te; uniform float mer,bandes,seed,sc,t,rel,coeur; uniform sampler2D map,nuit,nuages; varying vec3 vO,vN,vW,vT; varying vec2 vU;
+uniform vec3 ca,cb,cc,cr,te; uniform float mer,bandes,seed,sc,t,rel,coeur,fond; uniform sampler2D map,nuit,nuages; varying vec3 vO,vN,vW,vT; varying vec2 vU;
 float lum(vec2 u){ return dot(texture2D(map,u).rgb,vec3(.333)); }
 void main(){ vec3 N=normalize(vN), L=normalize(vec3(-.65,.45,.62)), V=normalize(cameraPosition-vW); vec3 col; float spec=0.;
 #ifdef CARTE
@@ -62,7 +62,7 @@ void main(){ vec3 N=normalize(vN), L=normalize(vec3(-.65,.45,.62)), V=normalize(
 #ifdef TERRE
  o+=texture2D(nuit,vU).rgb*vec3(1.,.78,.5)*1.4*smoothstep(.05,-.18,dg);
 #endif
- gl_FragColor=vec4(o,1.); }`,
+ gl_FragColor=vec4(o*fond,1.); }`,
   });
 }
 const PL = {

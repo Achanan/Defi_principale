@@ -21,7 +21,7 @@ export class Corridor {
     this.camera = new THREE.PerspectiveCamera(FOV, 1, .1, 900);
     this.yaw = this.tyaw = this.pitch = this.tpitch = 0;
     this.z = zOf(2026); this.year = null; this.speed = 0; this.stations = new Map(); this.travel = null; this.focus = null;
-    this.shift = 0; this.fk = 0; this.focusPos = new THREE.Vector3();
+    this.shift = 0; this.fk = 0; this.focusPos = new THREE.Vector3(); this.sf = 0; this.vspin = 0;
     this.onGate = () => {};
     this.D = D; this.dof = 0; this.mise = 18; this.mx = this.my = 0;
     this.scene.environment = world.env; this.scene.environmentIntensity = .95;
@@ -86,7 +86,7 @@ void main(){ float a=atan(p.y,p.x)+ (p.z+off)*.004; float z=(p.z+off)*.012; floa
   buildGates() {
     const tour = (pts, n = 240) => { const g = new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), n); g.rotateX(Math.PI / 2); return g; };
     const corps = tour([[30.2, -.5], [31.4, -.9], [32.2, -.6], [32.4, .2], [31.9, .8], [30.9, .9], [30.2, .5], [30.2, -.5]]), filet = new THREE.TorusGeometry(30.25, .09, 10, 260), filet2 = new THREE.TorusGeometry(33.6, .05, 8, 240), tick = new THREE.BoxGeometry(.11, 1, .16);
-    const ti = mat.titane(); ti.color.set('#4a4d55'); const or = mat.or(), sphere = new THREE.SphereGeometry(1, 110, 76); this.gates = []; this.planets = [];
+    const ti = mat.titane(); ti.color.set('#4a4d55'); const or = mat.or(), sphere = new THREE.SphereGeometry(1, 72, 48); this.gates = []; this.planets = [];
     for (let i = 0; i < N; i++) {
       const y = Y0 + i, g = new THREE.Group(), c = teinte(y); g.position.z = zOf(y) - 52;
       const m = new THREE.MeshPhysicalMaterial({ color: new THREE.Color('#f2e9dc').lerp(c, .45), metalness: 1, roughness: .24, emissive: c, emissiveIntensity: .05, transparent: true });
@@ -141,8 +141,9 @@ void main(){ float a=atan(p.y,p.x)+ (p.z+off)*.004; float z=(p.z+off)*.012; floa
   }
 
   turnTo(id) { const o = this.current?.list.find((x) => x.it.id === id); if (o && !this.focus) { this.tyaw = -o.a; this.tpitch = 0; } return o; }
-  setFocus(id) { this.focus = id ? this.turnTo(id) ?? null : null; }
-  look(dx, dy) { if (this.focus) return; const m = (this.current?.max ?? 0) + .35; this.tyaw = THREE.MathUtils.clamp(this.tyaw + dx, -m, m); this.tpitch = THREE.MathUtils.clamp(this.tpitch + dy, -.4, .45); }
+  setFocus(id) { this.focus = id ? this.turnTo(id) ?? null : null; this.vspin = 0; }
+  spin(d) { if (this.focus) { this.focus.spin.rotation.y += d; this.vspin = d; } }
+  look(dx, dy) { if (this.focus) return; const m = (this.current?.max ?? 0) + .6; this.tyaw = THREE.MathUtils.clamp(this.tyaw + dx, -m, m); this.tpitch = THREE.MathUtils.clamp(this.tpitch + dy, -.4, .45); }
 
   resize(w, h) { this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.stu.pr.value = this.w.renderer.getPixelRatio(); this.vw = w; this.vh = h; }
   pick(ray) { const s = this.current; if (!s) return null; const h = ray.intersectObjects(s.list.map((o) => o.hit), false)[0]; return h?.object.userData.id ?? null; }
@@ -170,6 +171,9 @@ void main(){ float a=atan(p.y,p.x)+ (p.z+off)*.004; float z=(p.z+off)*.012; floa
     c.position.set(this.mx * 1.1 + Math.sin(t * .21) * .35 * sway + (Math.sin(t * 41) * .12) * W, this.my * .5 + Math.sin(t * .27) * .25 * sway + Math.cos(t * 37) * .12 * W, this.z);
     c.rotation.set(this.pitch + this.my * .012, this.yaw - this.mx * .035, Math.sin(t * .5) * .05 * W, 'YXZ');
     this.fk += ((this.focus ? 1 : 0) - this.fk) * (1 - Math.exp(-dt * 3.6));
+    if (this.focus && Math.abs(this.vspin) > 1e-4) { this.vspin *= Math.exp(-dt * 3); this.focus.spin.rotation.y += this.vspin * dt * 20; }
+    // À l'arrêt dans une année, le reste du temps s'éloigne : portes et planètes des autres années s'effacent, le fond se floute.
+    this.sf += ((T ? 0 : 1) - this.sf) * (1 - Math.exp(-dt * (T ? 6 : 1.8)));
     if (this.focus) this.focusPos.copy(this.focus.root.getWorldPosition(new THREE.Vector3())), (this.focusA = this.focus.a);
     if (this.fk > .001) {
       const a = this.focusA, d = this.w.portrait ? 10.5 : 9.4, e = this.fk;
@@ -183,15 +187,16 @@ void main(){ float a=atan(p.y,p.x)+ (p.z+off)*.004; float z=(p.z+off)*.012; floa
     c.updateProjectionMatrix();
 
     const yy = THREE.MathUtils.clamp(Y0 - this.z / D, Y0, Y0 + N - 1), ep = epoque(yy), col = teinte(yy).lerp(BLANC, .25);
-    this.sky.position.set(c.position.x, c.position.y, c.position.z); this.sky.rotation.y = .9 + yy * .13; this.su.a.value = texture(`neb${ep.i}`); this.su.b.value = texture(`neb${ep.j}`); this.su.m.value = ep.f; this.su.warp.value = W; this.su.sombre.value = this.fk; this.w.eclairer(this.scene, ep.f > .5 ? ep.j : ep.i);
+    this.sky.position.set(c.position.x, c.position.y, c.position.z); this.sky.rotation.y = .9 + yy * .13; this.su.a.value = texture(`neb${ep.i}`); this.su.b.value = texture(`neb${ep.j}`); this.su.m.value = ep.f; this.su.warp.value = W; this.su.sombre.value = Math.max(this.fk, this.sf * .45); this.w.eclairer(this.scene, ep.f > .5 ? ep.j : ep.i);
     this.pu.t.value = t; this.pu.cz.value = this.z; this.pu.c.value.copy(col).lerp(BLANC, .4); this.pu.o.value = calm ? 0 : 1 - W; this.pu.pr.value = this.w.renderer.getPixelRatio(); this.dust.visible = !calm;
-    this.dof = .25 * (1 - W) + this.fk * .62; this.mise = THREE.MathUtils.lerp(ARC, c.position.distanceTo(this.focusPos), this.fk);
+    this.bande = 3.2 + this.fk * 1.5; this.dof = Math.min(1.2, (.25 + this.sf * .85) * (1 - W) + this.fk * .5); this.mise = THREE.MathUtils.lerp(ARC, c.position.distanceTo(this.focusPos), this.fk);
     this.stu.cz.value = this.z; this.stu.len.value = THREE.MathUtils.clamp(this.speed * .07, -90, 90) * (calm ? 0 : 1); this.stu.teinte.value.copy(col);
     this.lines.visible = W > .02;
     this.tunnel.visible = W > .02; this.tunnel.position.z = this.z; this.tu.k.value = W * .55; this.tu.t.value = t; this.tu.off.value = this.z; this.tu.c.value.copy(col);
     this.key.position.set(-12, 9, this.z + 10); this.key.target.position.set(0, 0, this.z - 14); this.rim.position.set(14, 4, this.z - 34); this.rim.target.position.set(0, 0, this.z - 14);
-    for (const g of this.gates) { g.visible = g.position.z < this.z + 40 && g.position.z > this.z - 720; if (g.visible) { g.userData.tk.rotation.z = calm ? 0 : t * .03; const fade = THREE.MathUtils.clamp(1 - this.fk * .88, 0, 1); g.userData.m.opacity = fade; g.userData.num.visible = fade > .13; } }
-    for (const p of this.planets) { p.visible = p.position.z < this.z + 90 && p.position.z > this.z - 620; if (p.visible && !calm) { p.rotation.y = t * .02; p.material.uniforms.t.value = t; } }
+    const ici = this.year ?? Math.round(yy), loin = this.sf > .55;
+    for (const g of this.gates) { g.visible = g.position.z < this.z + 40 && g.position.z > this.z - 720 && !(loin && g.userData.y !== ici); if (g.visible) { g.userData.tk.rotation.z = calm ? 0 : t * .03; const fade = THREE.MathUtils.clamp(1 - Math.max(this.fk * .88, this.sf * .9), 0, 1); g.userData.m.opacity = fade; g.userData.num.visible = fade > .13; } }
+    for (const p of this.planets) { p.visible = p.position.z < this.z + 90 && p.position.z > this.z - 620 && !(loin && p.userData.y !== ici); if (p.visible) { p.material.uniforms.fond.value = 1 - this.sf * .5; if (!calm) { p.rotation.y = t * .02; p.material.uniforms.t.value = t; } } }
     for (const st of this.stations.values()) for (const o of st.list) {
       o.update(t, dt, calm); o.hover += ((this.w.hoverId === o.it.id || this.focus === o ? 1 : 0) - o.hover) * k;
       o.root.position.y = o.y0 + (calm ? 0 : Math.sin(t * .8 + o.a * 5) * .13); o.root.scale.setScalar(1 + o.hover * .08);

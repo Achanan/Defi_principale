@@ -82,7 +82,7 @@ export class Formes {
   }
 
   devant() { try { if (this.c.matches(':popover-open')) this.c.hidePopover(); this.c.showPopover(); } catch { /* navigateur sans popover : le canevas reste en position fixe */ } }
-  taille() { this.r.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); this.r.setSize(innerWidth, innerHeight, false); this.cam.right = innerWidth; this.cam.bottom = -innerHeight; this.cam.updateProjectionMatrix(); }
+  taille() { this.r.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5)); this.r.setSize(innerWidth, innerHeight, false); this.cam.right = innerWidth; this.cam.bottom = -innerHeight; this.cam.updateProjectionMatrix(); }
   couleur(c) { acc.lerp(c, .12); }
   comptes(l) { comptes = l; }
 

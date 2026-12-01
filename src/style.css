@@ -31,7 +31,7 @@ p { text-wrap: pretty; }
 #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
 #scene.prise { cursor: grabbing; } #scene.vise { cursor: pointer; }
 #formes { position: fixed; inset: 0; width: 100vw; height: 100vh; max-width: none; max-height: none; border: 0; padding: 0; margin: 0; background: none; pointer-events: none; overflow: hidden; z-index: 60; }
-#voile { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity .28s; z-index: 5; }
+#voile { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity .4s cubic-bezier(.4, 0, .2, 1); z-index: 5; }
 #voile.noir { opacity: 1; }
 
 /* Commandes : l'objet 3D est dessiné par-dessus <i>, le bouton n'a ni fond ni cadre. */
@@ -65,16 +65,11 @@ body[data-etat='seuil'] .marque { visibility: hidden; }
 .chapo { font-size: clamp(.98rem, 1.15vw, 1.12rem); max-width: 54ch; margin-top: 14px; animation: net 1.8s 2.2s both; text-shadow: 0 0 14px #000; }
 .actions { display: flex; flex-direction: column; align-items: center; margin-top: clamp(4px, 1.6vh, 18px); animation: net 1.6s 2.6s both; }
 
-#compte { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); text-align: center; font: clamp(2.6rem, 9vh, 5.6rem)/1 var(--titre); text-shadow: 0 0 30px rgb(255 240 220 / .35); transition: color .3s; }
-#compte.presse { color: var(--acc); }
-#compte.bat { animation: bat .9s cubic-bezier(.1, .7, .2, 1); }
-@keyframes bat { from { filter: blur(9px); transform: translate(-50%, -50%) scale(1.16); opacity: .2; } to { filter: blur(0); transform: translate(-50%, -50%); opacity: 1; } }
 #chrono { animation: net 1.4s .5s both; }
 .cadran { position: absolute; inset: auto 0 0; padding: 0 var(--m) clamp(8px, 2vh, 22px); display: flex; flex-direction: column; align-items: center; }
 .cadran input:focus-visible ~ .lecture { outline: 2px solid var(--acc); outline-offset: 4px; border-radius: 4px; }
 .lecture { text-shadow: 0 0 12px #000; padding: 0 10px; margin-bottom: 4px; }
 .rang { display: flex; gap: clamp(10px, 3vw, 46px); align-items: center; }
-#pause { position: absolute; right: var(--m); bottom: clamp(12px, 3vh, 30px); } #pause i { width: 58px; height: 58px; }
 
 .entete { position: absolute; top: calc(var(--m) + 62px); left: var(--m); max-width: min(32ch, 60vw); }
 .entete h2 { font-size: clamp(2.1rem, 3.6vw, 3.2rem); letter-spacing: .06em; color: var(--acc); text-shadow: 0 0 24px rgb(0 0 0 / .8); }
@@ -104,7 +99,10 @@ body[data-etat='voyage'] .entete h2 { filter: blur(1.5px); }
 #cartel .salle { color: var(--c); font-size: .92rem; }
 #cartel h2 { font-size: 1.72rem; letter-spacing: .03em; margin: 8px 0 8px; } #cartel .qui { color: var(--gris); font-size: .92rem; }
 #cartel .recit { margin-top: 16px; font-size: 1.06rem; line-height: 1.62; } #cartel h3 { font: 700 1rem/1.4 var(--texte); color: var(--acc); margin: 22px 0 6px; }
-#cartel figure { margin: 18px -28px 0; position: relative; } #cartel img { width: 100%; height: 220px; object-fit: cover; display: block; mask: linear-gradient(transparent, #000 14%, #000 78%, transparent); filter: contrast(1.06) saturate(.86); animation: net 1.2s both; } #cartel figcaption { font-size: .78rem; color: var(--gris); padding: 0 28px; }
+#cartel figure { margin: 20px 0 0; } #cartel figure > div { border-radius: 12px; overflow: hidden; background: var(--fond, #18181c); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .1), 0 12px 30px rgb(0 0 0 / .35); animation: net .9s both; }
+#cartel img { width: 100%; height: clamp(170px, 26vh, 250px); object-fit: cover; display: block; }
+#cartel figure.schema img { object-fit: contain; padding: 14px; } #cartel figure.clair > div { box-shadow: 0 12px 30px rgb(0 0 0 / .4); }
+#cartel figcaption { font-size: .76rem; color: var(--gris); margin-top: 6px; }
 #cartel.futur::before { background: repeating-linear-gradient(0deg, rgb(190 225 255 / .04) 0 1px, transparent 1px 4px), linear-gradient(150deg, rgb(150 200 255 / .17), rgb(190 150 255 / .06) 40%, transparent), var(--verre); box-shadow: inset 0 0 0 1px rgb(190 225 255 / .42), inset 0 0 46px rgb(150 200 255 / .12), 0 30px 80px rgb(0 0 0 / .55); }
 #cartel .badge { color: #dff0ff; font-weight: 700; margin-top: 8px; padding-left: 18px; position: relative; } #cartel .badge::before { content: ''; position: absolute; left: 0; top: .45em; width: 9px; height: 9px; border: 1.5px solid #dff0ff; transform: rotate(45deg); }
 #cartel .jauge { height: 2px; background: rgb(190 225 255 / .2); margin: 16px 0 6px; } #cartel .jauge i { display: block; height: 100%; background: #cfe6ff; box-shadow: 0 0 14px #9fd0ff; transform-origin: left; transform: scaleX(var(--net, 1)); transition: transform .5s linear; } #cartel .net { font-size: .88rem; color: var(--gris); }
@@ -137,18 +135,26 @@ html[data-contraste='1'] #plan, body.texte #plan { background: #060509; }
 #plan .falc { font-size: 1.22rem; line-height: 1.8; max-width: 44ch; } #plan .falc p { margin-top: .5em; } #plan .falc ul { padding-left: 1.2em; }
 
 #reglages { margin: auto; width: min(600px, calc(100vw - 24px)); max-height: 90dvh; color: var(--ivoire); border: 0; border-radius: 22px 4px 22px 4px; padding: 28px 32px; background: linear-gradient(160deg, rgb(255 255 255 / .08), transparent 40%), rgb(10 10 14 / .82); backdrop-filter: blur(30px) saturate(1.4); box-shadow: inset 0 0 0 1px var(--filet), 0 40px 120px #000; overflow: auto; } #reglages::backdrop { background: rgb(0 0 0 / .35); backdrop-filter: blur(6px); }
-#reglages h2 { font-size: 1.7rem; letter-spacing: .06em; margin-bottom: 10px; } #reglages label { display: flex; justify-content: space-between; align-items: center; gap: 18px; padding: 5px 0; min-height: 46px; cursor: pointer; } #reglages label > span:first-child { flex: 1; } #reglages small { display: block; color: var(--gris); font-size: .86rem; }
-#reglages i[data-forme='levier'] { width: 62px; height: 62px; flex: none; margin: -10px 0; } #reglages .glis { position: relative; width: 190px; height: 40px; flex: none; } #reglages .glis i { position: absolute; inset: 0; } #reglages .glis input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; } #reglages label:has(input:focus-visible) { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 4px; }
-#reglages select { background: rgb(255 255 255 / .06); border: 0; border-bottom: 1px solid rgb(255 255 255 / .5); padding: 8px 10px; } #reglages option { background: #111; } #reglages .f { margin: 10px auto 0; display: flex; }
-html:not([data-formes]) #reglages input.vh { position: static !important; width: 24px; height: 24px; clip-path: none; margin: 0; } html:not([data-formes]) .regle input, html:not([data-formes]) .glis input { opacity: 1 !important; }
+#reglages h2 { font-size: 1.7rem; letter-spacing: .06em; } #reglages .sous { color: var(--gris); margin: 4px 0 18px; }
+#reglages .tuiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 10px; }
+#reglages .tuile { flex-direction: row; justify-content: flex-start; gap: 12px; text-align: left; padding: 10px 14px 10px 6px; border-radius: 14px; background: rgb(255 255 255 / .04); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .08); transition: background .2s, box-shadow .2s; min-height: 64px; }
+#reglages .tuile:hover { background: rgb(255 255 255 / .08); } #reglages .tuile[aria-pressed='true'] { background: color-mix(in srgb, var(--acc) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc) 60%, transparent); }
+#reglages .tuile i { width: 50px; height: 50px; flex: none; margin: -6px 0; } #reglages .tuile span { display: block; } #reglages .tuile b { font-weight: 700; display: block; font-size: .95rem; } #reglages .tuile small { display: block; color: var(--gris); font-size: .82rem; text-shadow: none; }
+#reglages .vol { display: flex; justify-content: space-between; align-items: center; gap: 18px; margin-top: 16px; min-height: 46px; } #reglages .glis { position: relative; width: min(260px, 60%); height: 40px; flex: none; } #reglages .glis i { position: absolute; inset: 0; } #reglages .glis input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; } #reglages .vol:has(input:focus-visible) { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 4px; }
+#reglages #r-fermer { margin: 14px auto 0; display: flex; }
+html:not([data-formes]) .regle input, html:not([data-formes]) .glis input { opacity: 1 !important; }
 
+#geste { position: fixed; z-index: 22; left: 50%; top: calc(var(--m) * .7 + 64px); translate: -50% 0; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; pointer-events: none; padding: 10px 22px; border-radius: 999px; background: rgb(6 5 9 / .55); backdrop-filter: blur(10px); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .1); opacity: 0; transform: translateY(10px); transition: opacity .5s, transform .5s; font-size: .92rem; max-width: calc(100vw - 32px); }
+#geste span + span { color: var(--gris); font-size: .84rem; } #geste.vu { opacity: 1; transform: none; }
+#geste[data-geste='oeuvre'] { left: 30%; }
+@media (max-width: 860px) { #geste { top: auto; bottom: 150px; } #geste[data-geste='oeuvre'] { left: 50%; bottom: auto; top: calc(var(--m) + 56px); } }
 body.texte #scene, body.texte #main, body.texte #pied { display: none; }
 body.texte #cartel { top: 50%; left: 50%; right: auto; translate: -50% -50%; max-height: 88dvh; width: min(700px, calc(100vw - 24px)); } body.texte[data-cartel='1'] #plan { opacity: .2; } body.texte #cartel::before { transform: none; animation: none; background: #101016; }
 
 @media (max-width: 860px) {
   #barre nav { gap: 0; } #barre .f { padding: 2px 5px; } #barre .f i { width: 38px; height: 38px; } #barre .f span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .marque { font-size: .86rem; max-width: 12em; }
-  #cartel { top: auto; right: 0; left: 0; bottom: 0; width: 100%; max-height: 60dvh; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); z-index: 45; } #cartel::before { grid-area: 2 / 1; border-radius: 22px 22px 0 0; animation-name: lame2; } #cartel .rail { grid-area: 1 / 1; } #cartel .rail { flex-direction: row; justify-content: flex-end; padding: 0 14px 4px; } #cartel .corps { grid-area: 2 / 1; padding: 20px 20px 30px; } #cartel figure { margin-inline: -20px; } #cartel figcaption { padding-inline: 20px; }
-  .entete { top: calc(var(--m) + 52px); } .frise { gap: 4px; } #visite { flex-wrap: wrap; gap: 4px 12px; } #pause { position: static; flex-direction: row; } #pause i { width: 40px; height: 40px; } .f.grand i { width: 120px; height: 120px; }
+  #cartel { top: auto; right: 0; left: 0; bottom: 0; width: 100%; max-height: 60dvh; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); z-index: 45; } #cartel::before { grid-area: 2 / 1; border-radius: 22px 22px 0 0; animation-name: lame2; } #cartel .rail { grid-area: 1 / 1; } #cartel .rail { flex-direction: row; justify-content: flex-end; padding: 0 14px 4px; } #cartel .corps { grid-area: 2 / 1; padding: 20px 20px 30px; }
+  .entete { top: calc(var(--m) + 52px); } .frise { gap: 4px; } #visite { flex-wrap: wrap; gap: 4px 12px; } .f.grand i { width: 120px; height: 120px; }
 }
 @keyframes lame2 { from { opacity: 0; transform: translateY(60px); filter: blur(12px); } }
 @media (max-height: 560px) and (min-width: 600px) { #seuil h1 { font-size: 1.7rem; } .f.grand i { width: 80px; height: 80px; } .chapo { margin-top: 4px; } .cadran .lecture { display: none; } .f.moyen i { width: 56px; height: 56px; } #cartel { max-height: calc(100dvh - 100px); z-index: 45; } }
