@@ -22,6 +22,7 @@ export class Corridor {
     this.yaw = this.tyaw = this.pitch = this.tpitch = 0;
     this.z = zOf(2026); this.year = null; this.speed = 0; this.stations = new Map(); this.travel = null; this.focus = null;
     this.shift = 0; this.fk = 0; this.focusPos = new THREE.Vector3();
+    this._pv = new THREE.Vector3(); this._focusP = new THREE.Vector3(); this._camCible = new THREE.Vector3();
     this.onGate = () => {};
     this.D = D; this.dof = 0; this.mise = 18; this.mx = this.my = 0;
     this.scene.environment = world.env; this.scene.environmentIntensity = .95;
@@ -94,11 +95,11 @@ void main(){ float a=atan(p.y,p.x)+ (p.z+off)*.004; float z=(p.z+off)*.012; floa
       g.add(new THREE.Mesh(corps, ti), new THREE.Mesh(filet, l), new THREE.Mesh(filet2, or));
       const tk = new THREE.InstancedMesh(tick, or, 120), o = new THREE.Object3D();
       for (let k = 0; k < 120; k++) { const a = k / 120 * Math.PI * 2, h = k % 10 === 0 ? 2.8 : k % 5 === 0 ? 1.5 : .75; o.position.set(Math.cos(a) * (29.9 - h / 2), Math.sin(a) * (29.9 - h / 2), 0); o.rotation.z = a - Math.PI / 2; o.scale.set(k % 10 ? 1 : 1.5, h, 1); o.updateMatrix(); tk.setMatrixAt(k, o.matrix); } g.add(tk);
-      const num = annee3d(y, 11.5, 1.1, .16, m, 1.12); num.position.set(0, 13.6, 0); g.add(num); g.userData = { tk, y, m, num }; this.scene.add(g); this.gates.push(g);
+      const num = annee3d(y, 11.5, 1.1, .16, m, 1.12); num.position.set(0, 13.6, 0); g.add(num); g.userData = { tk, y, m, num, vis: 1 }; this.scene.add(g); this.gates.push(g);
 
       const pal = y === 2026 ? { carte: 'earth_daymap', rim: '#7fb6ff', seed: 2 } : y === 2028 ? ASTRES[6] : y === 2039 ? ASTRES[0] : { ...ASTRES[(i * 4 + 1) % ASTRES.length], seed: i * 1.37 + 1 };
       const side = i % 2 ? 1 : -1, r = 22 + ((i * 37) % 23), p = new THREE.Mesh(sphere, planetMaterial(pal)); p.scale.setScalar(r);
-      p.position.set(side * (r + 38 + ((i * 13) % 20)), -14 + ((i * 29) % 46), zOf(y) - 112 - ((i * 17) % 40)); p.rotation.z = .3 * side; p.userData.y = y; this.scene.add(p); this.planets.push(p); const ha = halo(1.16, pal.rim); p.add(ha);
+      p.position.set(side * (r + 38 + ((i * 13) % 20)), -14 + ((i * 29) % 46), zOf(y) - 112 - ((i * 17) % 40)); p.rotation.z = .3 * side; p.userData.y = y; p.userData.r = r; p.userData.vis = 1; this.scene.add(p); this.planets.push(p); const ha = halo(1.16, pal.rim); p.add(ha);
       if (pal.anneau) { const rg = new THREE.RingGeometry(1.28, 2.25, 200, 1), u = rg.attributes.uv, q = rg.attributes.position; for (let k = 0; k < q.count; k++) u.setXY(k, (Math.hypot(q.getX(k), q.getY(k)) - 1.28) / .97, .5); const ring = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ map: texture('anneau'), transparent: true, side: THREE.DoubleSide, depthWrite: false, opacity: .9 * pal.anneau, color: pal.anneau < 1 ? '#8fb8c4' : '#d8c8ae' })); ring.rotation.x = 1.3; p.add(ring); }
     }
     // Socle : obsidienne tournée, filet d'or, lueur de salle.
@@ -148,8 +149,8 @@ void main(){ float a=atan(p.y,p.x)+ (p.z+off)*.004; float z=(p.z+off)*.012; floa
   pick(ray) { const s = this.current; if (!s) return null; const h = ray.intersectObjects(s.list.map((o) => o.hit), false)[0]; return h?.object.userData.id ?? null; }
 
   project(o, w, h) {
-    const p = o.root.getWorldPosition(new THREE.Vector3()); p.y -= 2.75; p.project(this.camera);
-    const v = p.clone(); return { x: (p.x + 1) / 2 * w, y: (1 - v.y) / 2 * h, vis: p.z < 1 && Math.abs(p.x) < 1.15, cote: Math.sign(o.a + this.yaw) };
+    const p = o.root.getWorldPosition(this._pv); p.y -= 2.75; p.project(this.camera);
+    return { x: (p.x + 1) / 2 * w, y: (1 - p.y) / 2 * h, vis: p.z < 1 && Math.abs(p.x) < 1.15, cote: Math.sign(o.a + this.yaw) };
   }
 
   update(t, dt) {
@@ -170,10 +171,11 @@ void main(){ float a=atan(p.y,p.x)+ (p.z+off)*.004; float z=(p.z+off)*.012; floa
     c.position.set(this.mx * 1.1 + Math.sin(t * .21) * .35 * sway + (Math.sin(t * 41) * .12) * W, this.my * .5 + Math.sin(t * .27) * .25 * sway + Math.cos(t * 37) * .12 * W, this.z);
     c.rotation.set(this.pitch + this.my * .012, this.yaw - this.mx * .035, Math.sin(t * .5) * .05 * W, 'YXZ');
     this.fk += ((this.focus ? 1 : 0) - this.fk) * (1 - Math.exp(-dt * 3.6));
-    if (this.focus) this.focusPos.copy(this.focus.root.getWorldPosition(new THREE.Vector3())), (this.focusA = this.focus.a);
+    if (this.focus) this.focusPos.copy(this.focus.root.getWorldPosition(this._focusP)), (this.focusA = this.focus.a);
     if (this.fk > .001) {
       const a = this.focusA, d = this.w.portrait ? 10.5 : 9.4, e = this.fk;
-      const p = this.focusPos.clone().add(new THREE.Vector3(-Math.sin(a) * d, .3, Math.cos(a) * d));
+      const p = this._camCible.copy(this.focusPos);
+      p.x -= Math.sin(a) * d; p.y += .3; p.z += Math.cos(a) * d;
       c.position.lerp(p, e);
       c.rotation.set(THREE.MathUtils.lerp(this.pitch, -.03, e), THREE.MathUtils.lerp(this.yaw, -a, e), 0, 'YXZ');
     }
@@ -185,13 +187,35 @@ void main(){ float a=atan(p.y,p.x)+ (p.z+off)*.004; float z=(p.z+off)*.012; floa
     const yy = THREE.MathUtils.clamp(Y0 - this.z / D, Y0, Y0 + N - 1), ep = epoque(yy), col = teinte(yy).lerp(BLANC, .25);
     this.sky.position.set(c.position.x, c.position.y, c.position.z); this.sky.rotation.y = .9 + yy * .13; this.su.a.value = texture(`neb${ep.i}`); this.su.b.value = texture(`neb${ep.j}`); this.su.m.value = ep.f; this.su.warp.value = W; this.su.sombre.value = this.fk; this.w.eclairer(this.scene, ep.f > .5 ? ep.j : ep.i);
     this.pu.t.value = t; this.pu.cz.value = this.z; this.pu.c.value.copy(col).lerp(BLANC, .4); this.pu.o.value = calm ? 0 : 1 - W; this.pu.pr.value = this.w.renderer.getPixelRatio(); this.dust.visible = !calm;
-    this.dof = .25 * (1 - W) + this.fk * .62; this.mise = THREE.MathUtils.lerp(ARC, c.position.distanceTo(this.focusPos), this.fk);
+    const atStation = !this.travel && this.year !== null;
+    // À l'arrêt, on garde l'œuvre nette et on repousse les autres années dans le flou.
+    this.dof = (atStation ? .52 : .25 * (1 - W)) + this.fk * .3;
+    this.mise = atStation ? ARC : THREE.MathUtils.lerp(ARC, c.position.distanceTo(this.focusPos), this.fk);
     this.stu.cz.value = this.z; this.stu.len.value = THREE.MathUtils.clamp(this.speed * .07, -90, 90) * (calm ? 0 : 1); this.stu.teinte.value.copy(col);
     this.lines.visible = W > .02;
     this.tunnel.visible = W > .02; this.tunnel.position.z = this.z; this.tu.k.value = W * .55; this.tu.t.value = t; this.tu.off.value = this.z; this.tu.c.value.copy(col);
     this.key.position.set(-12, 9, this.z + 10); this.key.target.position.set(0, 0, this.z - 14); this.rim.position.set(14, 4, this.z - 34); this.rim.target.position.set(0, 0, this.z - 14);
-    for (const g of this.gates) { g.visible = g.position.z < this.z + 40 && g.position.z > this.z - 720; if (g.visible) { g.userData.tk.rotation.z = calm ? 0 : t * .03; const fade = THREE.MathUtils.clamp(1 - this.fk * .88, 0, 1); g.userData.m.opacity = fade; g.userData.num.visible = fade > .13; } }
-    for (const p of this.planets) { p.visible = p.position.z < this.z + 90 && p.position.z > this.z - 620; if (p.visible && !calm) { p.rotation.y = t * .02; p.material.uniforms.t.value = t; } }
+    for (const g of this.gates) {
+      const dedans = g.position.z < this.z + 40 && g.position.z > this.z - 720;
+      const cible = dedans && (!atStation || Math.abs(g.position.z - (zOf(this.year) - 52)) < 1) ? 1 : 0;
+      g.userData.vis += (cible - g.userData.vis) * (1 - Math.exp(-dt * (atStation ? 6 : 9)));
+      g.visible = dedans && g.userData.vis > .06;
+      if (g.visible) {
+        g.userData.tk.rotation.z = calm ? 0 : t * .03;
+        const fade = g.userData.vis * THREE.MathUtils.clamp(1 - this.fk * .88, 0, 1);
+        g.userData.m.opacity = fade; g.userData.num.visible = fade > .13;
+      }
+    }
+    for (const p of this.planets) {
+      const dedans = p.position.z < this.z + 90 && p.position.z > this.z - 620;
+      const cible = dedans && (!atStation || p.userData.y === this.year) ? 1 : 0;
+      p.userData.vis += (cible - p.userData.vis) * (1 - Math.exp(-dt * 5));
+      p.visible = p.userData.vis > .03;
+      if (p.visible) {
+        p.scale.setScalar(p.userData.r * p.userData.vis);
+        if (!calm) { p.rotation.y = t * .02; p.material.uniforms.t.value = t; }
+      }
+    }
     for (const st of this.stations.values()) for (const o of st.list) {
       o.update(t, dt, calm); o.hover += ((this.w.hoverId === o.it.id || this.focus === o ? 1 : 0) - o.hover) * k;
       o.root.position.y = o.y0 + (calm ? 0 : Math.sin(t * .8 + o.a * 5) * .13); o.root.scale.setScalar(1 + o.hover * .08);

@@ -1,2 +1,4 @@
-Déposez ici musique.mp3 (ou .ogg, .m4a) pour remplacer la partition synthétisée.
-Le site le joue en boucle, à faible volume. Vérifiez que vous avez le droit de le diffuser.
+musique.mp3 : « Main Theme », extrait de la bande originale d’Interstellar, composé par Hans Zimmer.
+Le site le joue en boucle, à faible volume. Les droits restent ceux de leurs auteurs ;
+l’extrait est utilisé ici à des fins de démonstration.
+Sans ce fichier, le site retombe sur une partition pour orgue synthétisée en direct.

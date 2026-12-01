@@ -1,6 +1,6 @@
 import './style.css';
 import * as THREE from 'three';
-import { Sound } from './audio.js';
+import { Sound, voice } from './audio.js';
 import { World } from './world/engine.js';
 import { reglages, appliquer, charger, data, item, salle, couleur, deLAnnee, souvenirs, esc, $ } from './etat.js';
 import { cartel } from './ui/cartel.js';
@@ -9,11 +9,16 @@ import { Formes } from './ui/formes.js';
 import { accent } from './world/engine.js';
 
 const body = document.body, canvas = $('#scene'), sound = new Sound(reglages);
-const COMPTE = 20;
-let formes = null, world = null, dial = null, cor = null, etat = 'seuil', annee = 2026, reste = COMPTE, pause = false, visite = null, retourFocus = null;
+let formes = null, world = null, dial = null, cor = null, etat = 'seuil', annee = 2026, visite = null, retourFocus = null;
+let dernierLabels = 0, gesteVu = false;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
 const pluriel = (y) => { const n = deLAnnee(y).length; return y > 2026 ? `${n} souvenir du futur` : `${n} réussite${n > 1 ? 's' : ''}`; };
+function eclair() {
+  if (reglages.calme) return;
+  const e = $('#eclair'); if (!e) return;
+  e.classList.remove('on'); void e.offsetWidth; e.classList.add('on');
+}
 
 const app = {
   sound,
@@ -43,7 +48,7 @@ function poser(e) {
   if (e === 'station' || e === 'voyage') majAnnee(annee);
 }
 function majAnnee(y) {
-  body.dataset.futur = y > 2026 ? 1 : 0; $('#station-t').textContent = y; $('#station-s').textContent = y > 2026 ? `${pluriel(y)}, entièrement imaginé` : pluriel(y); $('#station-a').hidden = deLAnnee(y).length < 4;
+  body.dataset.futur = y > 2026 ? 1 : 0; $('#station-t').textContent = y; $('#station-s').textContent = y > 2026 ? `${pluriel(y)}, entièrement imaginé` : pluriel(y);
   $('#frise').value = y; $('#frise').setAttribute('aria-valuetext', `${y}, ${pluriel(y)}`); $('#f-moins').disabled = y <= 2006; $('#f-plus').disabled = y >= 2046;
 }
 
@@ -56,7 +61,7 @@ async function entrer(avecSon) {
 }
 function ouvrirChrono() {
   app.fermerCartel(false); quitterVisite(); world.show(dial); dial.dive = 0; dial.setYear(annee); dial.pos = dial.target; dial.last = annee - 2006;
-  history.replaceState(null, '', location.pathname + location.search); dial.revele = true; poser('chrono'); choisirAnnee(annee); reste = COMPTE; pause = !reglages.minuteur; majCompte(); $('#annee').focus({ preventScroll: true });
+  history.replaceState(null, '', location.pathname + location.search); dial.revele = true; poser('chrono'); choisirAnnee(annee); voice.preparer(); $('#annee').focus({ preventScroll: true });
 }
 
 // ---------- Chronographe ----------
@@ -65,17 +70,7 @@ function choisirAnnee(y) {
   $('#partir-txt').textContent = `Partir en ${annee}`; $('#lecture-txt').textContent = `${annee} : ${pluriel(annee)}`;
   body.dataset.futur = annee > 2026 ? 1 : 0; $('#moins').disabled = annee <= 2006; $('#plus').disabled = annee >= 2046;
 }
-function tourner(y) { dial.setYear(y); choisirAnnee(dial.year); reste = COMPTE; majCompte(); }
-function majCompte() {
-  const c = $('#compte'); c.textContent = pause ? '' : reste; c.classList.toggle('presse', reste <= 5);
-  $('#pause').dataset.on = pause ? 0 : 1; $('#pause-txt').textContent = pause ? 'Relancer le minuteur' : 'Arrêter le minuteur';
-}
-setInterval(() => {
-  if (etat !== 'chrono' || pause || plan.ouvert || $('#reglages').open || document.hidden || prise) return;
-  reste--; sound.tick(reste <= 5 ? 1 : .45); majCompte();
-  const c = $('#compte'); c.classList.remove('bat'); void c.offsetWidth; c.classList.add('bat');
-  if (reste <= 0) partir();
-}, 1000);
+function tourner(y) { dial.setYear(y); choisirAnnee(dial.year); }
 async function partir() { if (etat === 'chrono') { dial.settle(); choisirAnnee(dial.year); await plonger(annee); } }
 
 async function plonger(y) {
@@ -101,16 +96,17 @@ async function allerA(y, id = null) {
   app.fermerCartel(false);
   if (etat !== 'station') { voyageEnCours = true; annee = y; await plonger(y); voyageEnCours = false; } else if (y !== annee) {
     voyageEnCours = true; const de = annee; annee = y; poser('voyage'); app.annoncer(`Voyage vers ${y}`);
-    if (reglages.calme) { $('#voile').classList.add('noir'); await attendre(280); cor.place(y); } else { const dur = clamp(1.7 + Math.abs(y - de) * .12, 1.9, 5.4); sound.warp(dur); await cor.go(null, y, dur); }
+    if (reglages.calme) { $('#voile').classList.add('noir'); await attendre(280); cor.place(y); }
+    else { const dur = clamp(1.35 + Math.abs(y - de) * .09, 1.55, 3.7); sound.warp(dur); await cor.go(null, y, dur); }
     arriver(y, !id); voyageEnCours = false;
   }
   if (id) ouvrirOeuvre(id);
 }
 function arriver(y, focus = true) {
-  annee = y; $('#voile').classList.remove('noir'); poser('station'); sound.arrive(); history.replaceState(null, '', `#${y}`);
+  annee = y; $('#voile').classList.remove('noir'); poser('station'); sound.arrive(); eclair(); history.replaceState(null, '', `#${y}`);
   deLAnnee(y).forEach((i) => i.statut === 'anticipation' && souvenirs.voir(i.id));
   $('#oeuvres').innerHTML = deLAnnee(y).map((i) => `<li style="--c:${couleur(i.salle)}"><button type="button" data-id="${i.id}"><b>${esc(i.titre)}</b><span>${esc(salle(i.salle).nom)}</span></button></li>`).join('');
-  if (world.portrait) cor.turnTo(deLAnnee(y)[0].id);
+  if (world.portrait && deLAnnee(y)[0]) cor.turnTo(deLAnnee(y)[0].id);
   app.majSauves(); majVisite(); if (focus) $('#station-t').focus({ preventScroll: true });
   app.annoncer(`${y}. ${pluriel(y)}.`);
 }
@@ -144,11 +140,11 @@ $('#b-reglages').onclick = () => {
   const r = (k, t) => `<label><span>${t}</span><span class="glis"><i data-forme="glissiere" aria-hidden="true"></i><input type="range" min="0" max="1" step="0.05" data-k="${k}" value="${reglages[k]}"></span></label>`;
   d.innerHTML = `<h2 id="reglages-t">Accessibilité et confort</h2>
     <label><span>Taille du texte</span><select data-k="taille">${[[1, 'Normale'], [1.15, 'Grande'], [1.3, 'Très grande'], [1.5, 'Maximale']].map(([v, n]) => `<option value="${v}" ${reglages.taille === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-    ${c('dys', 'Police adaptée à la dyslexie')}${c('contraste', 'Contraste renforcé')}${c('calme', 'Réduire les animations', 'Pas de plongée ni d’accélération')}${c('figer', 'Figer les souvenirs', 'Ils ne se troublent plus avec le temps')}${c('minuteur', 'Minuteur du chronographe', 'Départ automatique après 20 secondes')}${c('texte', 'Version texte', 'Tout le musée sans la 3D')}
+    ${c('dys', 'Police adaptée à la dyslexie')}${c('contraste', 'Contraste renforcé')}${c('calme', 'Réduire les animations', 'Pas de plongée ni d’accélération')}${c('figer', 'Figer les souvenirs', 'Ils ne se troublent plus avec le temps')}${c('texte', 'Version texte', 'Tout le musée sans la 3D')}
     ${r('volMusique', 'Volume de la musique')}${r('volEffets', 'Volume des effets')}<button type="button" class="f" id="r-fermer"><i data-forme="croix" aria-hidden="true"></i><span>Fermer</span></button>`;
   d.oninput = (e) => {
     const k = e.target.dataset.k; if (!k) return; reglages[k] = e.target.type === 'checkbox' ? e.target.checked : +e.target.value;
-    appliquer(); sound.apply(); if (world) world.calm = reglages.calme; if (formes) formes.calme = reglages.calme; if (k === 'minuteur') { pause = !reglages.minuteur; reste = COMPTE; majCompte(); } if (k === 'texte') modeTexte();
+    appliquer(); sound.apply(); if (world) world.calm = reglages.calme; if (formes) formes.calme = reglages.calme; if (k === 'texte') modeTexte();
   };
   $('#r-fermer', d).onclick = () => d.close(); d.onclick = (e) => { if (e.target === d) d.close(); }; d.showModal(); formes?.devant(); if (world) world.flou = .8; d.onclose = () => { if (world) world.flou = plan.ouvert ? 1 : 0; };
 };
@@ -159,10 +155,9 @@ function modeTexte() {
 }
 
 // ---------- Commandes ----------
-$('#entrer-son').onclick = () => entrer(true); $('#entrer-muet').onclick = () => entrer(false);
+$('#entrer-son').onclick = () => { voice.preparer(); entrer(true); }; $('#entrer-muet').onclick = () => { voice.preparer(); entrer(false); };
 $('#partir').onclick = partir; $('#moins').onclick = () => tourner(annee - 1); $('#plus').onclick = () => tourner(annee + 1);
 $('#annee').oninput = (e) => tourner(+e.target.value); $('#annee').onkeydown = (e) => { if (e.key === 'Enter') partir(); };
-$('#pause').onclick = () => { pause = !pause; reste = COMPTE; majCompte(); };
 $('#f-moins').onclick = () => allerA(annee - 1); $('#f-plus').onclick = () => allerA(annee + 1);
 $('#frise').oninput = (e) => { if (etat === 'station') { $('#station-t').textContent = e.target.value; sound.tick(.3); } }; $('#frise').onchange = (e) => allerA(+e.target.value);
 $('#retour').onclick = async () => { if (etat !== 'station') return; $('#voile').classList.add('noir'); await attendre(300); dial.intro = .35; ouvrirChrono(); $('#voile').classList.remove('noir'); };
@@ -178,7 +173,11 @@ addEventListener('keydown', (e) => {
 
 let prise = null, cumul = 0, molette = 0;
 const ray = new THREE.Raycaster(), vise = (e) => { ray.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2), world.active.camera); return ray; };
-canvas.addEventListener('pointerdown', (e) => { if (!world) return; prise = { x: e.clientX, y: e.clientY, d: 0 }; canvas.setPointerCapture(e.pointerId); canvas.classList.add('prise'); });
+canvas.addEventListener('pointerdown', (e) => {
+  if (!world) return;
+  if (!gesteVu) { gesteVu = true; voice.preparer(); }
+  prise = { x: e.clientX, y: e.clientY, d: 0 }; canvas.setPointerCapture(e.pointerId); canvas.classList.add('prise');
+});
 canvas.addEventListener('pointermove', (e) => {
   if (!world) return;
   if (!prise) {
@@ -188,7 +187,7 @@ canvas.addEventListener('pointermove', (e) => {
     return;
   }
   const dx = e.clientX - prise.x, dy = e.clientY - prise.y; prise.x = e.clientX; prise.y = e.clientY; prise.d += Math.abs(dx) + Math.abs(dy);
-  if (etat === 'chrono') { dial.nudge(-dx / clamp(innerWidth * .085, 46, 130)); choisirAnnee(dial.year); reste = COMPTE; majCompte(); }
+  if (etat === 'chrono') { dial.nudge(-dx / clamp(innerWidth * .085, 46, 130)); choisirAnnee(dial.year); }
   if (etat === 'station' && !cartel.ouvert) cor.look(dx * .0032, dy * .0022);
 });
 const lacher = (e) => {
@@ -197,7 +196,9 @@ const lacher = (e) => {
   else if (etat === 'station' && p.d < 8) { const id = cor.pick(vise(e)); if (id && id !== cartel.ouvert?.id) ouvrirOeuvre(id); else if (!id) app.fermerCartel(); }
 };
 canvas.addEventListener('pointerup', lacher); canvas.addEventListener('pointercancel', () => { prise = null; canvas.classList.remove('prise'); if (etat === 'chrono') dial.settle(); });
-canvas.addEventListener('wheel', (e) => {
+addEventListener('wheel', (e) => {
+  // La molette fait tourner la roue partout dans la scène, sauf dans les panneaux qui défilent.
+  if (plan.ouvert || cartel.ouvert || $('#reglages').open || e.target.closest?.('input, select, textarea, dialog')) return;
   e.preventDefault(); const d = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX, now = performance.now(); if (now - molette > 260) cumul = 0; molette = now; cumul += d;
   if (etat === 'chrono' && Math.abs(cumul) > 50) { tourner(annee + Math.sign(cumul)); cumul = 0; }
   if (etat === 'station' && !cartel.ouvert && Math.abs(cumul) > 220) { const s = Math.sign(cumul); cumul = 0; allerA(annee + s); }
@@ -208,8 +209,8 @@ function apresImage(t, dt) {
   crochets.forEach((f) => f(t, dt));
   const ya = etat === 'chrono' || etat === 'seuil' ? annee : clamp(2006 - cor.z / cor.D, 2006, 2046), ac = accent(ya);
   if (formes) { formes.couleur(ac); formes.frame(t, dt); } const hx = '#' + ac.getHexString(); if (hx !== teinteUi) { teinteUi = hx; document.documentElement.style.setProperty('--acc', hx); }
-  if (etat === 'chrono') { const p = dial.holeScreen(innerWidth, innerHeight), c = $('#compte'); c.style.left = `${p.x}px`; c.style.top = `${p.y}px`; }
-  if (etat === 'station' && !cartel.ouvert) {
+  if (etat === 'station' && !cartel.ouvert && t - dernierLabels > 1 / 32) {
+    dernierLabels = t;
     const s = cor.current; if (!s) return; const lis = $('#oeuvres').children;
     let g = 0, dr = 0; const m = Math.min(124, innerWidth * .24), haut = innerHeight * .4;
     s.list.forEach((o, i) => {
@@ -223,14 +224,15 @@ function apresImage(t, dt) {
 
 let teinteUi = '';
 async function init() {
-  appliquer(); majSon(); cartel.init(app); plan.init(app);
+  appliquer(); majSon(); voice.preparer(); cartel.init(app); plan.init(app);
   await charger(); app.majSauves();
   try { await Promise.all([document.fonts.load('80px "Julius Sans One"', '2026')]); } catch { /* police de secours */ }
   const q = new URLSearchParams(location.search).get('q');
   try {
     world = new World(canvas, { items: data.items, couleur, nettete: souvenirs.nettete, calm: reglages.calme, qualite: q === null ? null : clamp(+q, 0, 3) });
     dial = world.dial; cor = world.corridor; world.after = apresImage;
-    dial.onTick = (y) => { if (etat === 'chrono') sound.tick(.6); }; cor.onGate = (y, d) => { majAnnee(y); sound.tick(d < 3 ? .9 : .5); if (d === 0) sound.bell(y > 2026 ? 5 : 0); };
+    dial.onTick = (y, dir) => { if (etat === 'chrono') sound.annee(dir, Math.max(.45, dial.speed ?? .45)); };
+    cor.onGate = (y, d) => { majAnnee(y); sound.tick(d < 3 ? .9 : .5); if (d === 0) sound.bell(y > 2026 ? 5 : 0); };
     formes = new Formes($('#formes')); formes.calme = reglages.calme; formes.comptes(Array.from({ length: 41 }, (_, i) => deLAnnee(2006 + i).length));
     if (import.meta.env.DEV) window.__m = { world, dial, cor, app, allerA, ouvrirOeuvre, sound };
   } catch (err) { console.warn('3D indisponible, version texte', err); world = null; }

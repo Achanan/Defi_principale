@@ -46,7 +46,8 @@ export class DialScene {
     this.w = world; this.dof = 0; this.mise = 10;
     this.scene = new THREE.Scene(); this.camera = new THREE.PerspectiveCamera(45, 1, .1, 200);
     this.pos = 2026 - Y0; this.target = this.pos; this.last = Math.round(this.pos); this.dive = 0; this.intro = 0; this.reveal = 0; this.revele = false;
-    this.px = 0; this.py = 0; this.onTick = () => {};
+    this.px = 0; this.py = 0; this.speed = 0; this.onTick = () => {};
+    this._look = new THREE.Vector3(); this._cible = new THREE.Vector3(); this._axeZ = new THREE.Vector3(0, 0, 1); this._holeT = -1;
 
     // Le trou noir est tracé à part, en résolution réduite, puis affiché en fond.
     this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
@@ -81,11 +82,11 @@ export class DialScene {
     const tk = new THREE.InstancedMesh(new THREE.BoxGeometry(.02, 1, .03), new THREE.MeshPhysicalMaterial({ color: '#fff', metalness: 1, roughness: .22 }), N * 12), c1 = new THREE.Color('#e9b068'), c2 = new THREE.Color('#b9d4ee');
     for (let i = 0; i < N * 12; i++) { const y = i / 12, a = (y - .5 + 1 / 24) * STEP, g = i % 12 === 0, m = i % 6 === 0, h = g ? .42 : m ? .26 : .14; o.position.set(Math.sin(a) * 10.65, .53 - h / 2, Math.cos(a) * 10.65); o.rotation.set(0, a, 0); o.scale.set(g ? 1.7 : 1, h, 1); o.updateMatrix(); tk.setMatrixAt(i, o.matrix); tk.setColorAt(i, y < 20 + 11 / 12 ? c1 : c2); }
     ring.add(tk);
-    this.nums = [];
+    this.nums = []; this._hits = []; this._dir = new THREE.Vector3();
     for (let i = 0; i < N; i++) {
       const m = new THREE.MeshPhysicalMaterial({ color: i <= 20 ? '#e2aa62' : '#bcd6f0', metalness: 1, roughness: .2, emissive: '#000' }), g = annee3d(Y0 + i, .36, .05, .014, m, 1.06), a = i * STEP;
       g.position.set(Math.sin(a) * 10.66, -.2, Math.cos(a) * 10.66); g.rotation.y = a; g.userData = { i, m };
-      const hit = new THREE.Mesh(new THREE.PlaneGeometry(1.45, 1.1), new THREE.MeshBasicMaterial({ visible: false })); hit.userData.i = i; g.add(hit); this.nums.push(g); ring.add(g);
+      const hit = new THREE.Mesh(new THREE.PlaneGeometry(1.45, 1.1), new THREE.MeshBasicMaterial({ visible: false })); hit.userData.i = i; g.add(hit); this.nums.push(g); this._hits.push(hit); ring.add(g);
     }
     // Sphère armillaire : deux cercles inclinés qui tournent en sens contraire.
     this.arm = [[9.3, .3, .05, .05], [8.7, .2, -.1, -.085]].map(([r, x, z, v]) => {
@@ -114,15 +115,16 @@ export class DialScene {
   }
 
   pick(ray) {
-    const h = ray.intersectObjects(this.nums.map((g) => g.children.at(-1)), false).find((x) => x.object.getWorldDirection(new THREE.Vector3()).z > .2);
+    const h = ray.intersectObjects(this._hits, false).find((x) => x.object.getWorldDirection(this._dir).z > .2);
     return h ? Y0 + h.object.userData.i : null;
   }
 
   holeScreen(w, h) { const p = new THREE.Vector3(0, 0, 0).project(this.camera); return { x: (p.x + 1) / 2 * w, y: (1 - p.y) / 2 * h }; }
 
   update(t, dt) {
-    this.pos += (this.target - this.pos) * (1 - Math.exp(-dt * 9)); const n = Math.round(this.pos), calm = this.w.calm;
-    if (n !== this.last && n >= 0 && n < N) { this.last = n; this.onTick(Y0 + n); }
+    const delta = this.target - this.pos; this.speed = Math.min(1, Math.abs(delta) * .7);
+    this.pos += delta * (1 - Math.exp(-dt * 9)); const n = Math.round(this.pos), calm = this.w.calm;
+    if (n !== this.last && n >= 0 && n < N) { const dir = n > this.last ? 1 : -1; this.last = n; this.onTick(Y0 + n, dir); }
     this.reveal += ((this.revele ? 1 : 0) - this.reveal) * (1 - Math.exp(-dt * (calm ? 60 : 2.2))); const rv = this.reveal;
     this.ring.rotation.y = -this.pos * STEP + (1 - rv) * 1.4; this.ring.scale.setScalar(1 + (1 - rv) * 1.1); this.ring.position.y = -(1 - rv) * 3.4;
     this.needle.position.y = 1.42 + Math.sin(t * 2.2) * .025; this.needle.rotation.y = t * .8;
@@ -135,14 +137,19 @@ export class DialScene {
     const c = this.camera, sway = calm ? 0 : 1, q = this.intro = Math.min(1, this.intro + dt / (calm ? .01 : 5)), ee = 1 - (1 - q) ** 3, d = this.dive, dd = d * d * d;
     const s = this.w.souris, kk = 1 - Math.exp(-dt * 2.5); this.px += (s.x * .9 * sway - this.px) * kk; this.py += (s.y * .45 * sway - this.py) * kk;
     c.position.set(Math.sin(t * .13) * .5 * sway + this.px, THREE.MathUtils.lerp(7, this.portrait ? 3.7 : 3.3, ee) + Math.sin(t * .17) * .12 * sway + this.py, THREE.MathUtils.lerp(this.portrait ? 25 : 36, this.portrait ? 21.5 : 19.8, ee));
-    const look = new THREE.Vector3(0, THREE.MathUtils.lerp(this.portrait ? -4.6 : -4.1, this.portrait ? -2 : -2.1, rv), 0);
-    if (d > 0) { c.position.lerp(new THREE.Vector3(0, .7, 1.25), 1 - (1 - dd) ** 1.2); c.position.applyAxisAngle(new THREE.Vector3(0, 0, 1), dd * .5); look.multiplyScalar(1 - dd); c.fov = (this.portrait ? 60 : 45) + dd * 60; c.updateProjectionMatrix(); }
+    const look = this._look.set(0, THREE.MathUtils.lerp(this.portrait ? -4.6 : -4.1, this.portrait ? -2 : -2.1, rv), 0);
+    if (d > 0) { c.position.lerp(this._cible.set(0, .7, 1.25), 1 - (1 - dd) ** 1.2); c.position.applyAxisAngle(this._axeZ, dd * .5); look.multiplyScalar(1 - dd); c.fov = (this.portrait ? 60 : 45) + dd * 60; c.updateProjectionMatrix(); }
     c.lookAt(look); if (d > 0) c.rotateZ(dd * 1.1);
     this.ring.visible = rv > .01 && c.position.length() > 11.4; this.needle.visible = this.ring.visible && rv > .9; this.arm.forEach((g) => { g.visible = rv > .05 && c.position.length() > 10; });
     this.dof = (1 - ee) * .5;
   }
 
   prerender(renderer, t) {
+    // Le trou noir est un fond lent : 24 images/s suffisent et divisent son coût par 2 à 3.
+    // Pendant la plongée, on le rend à chaque image pour garder le mouvement parfait.
+    const rapide = this.dive > .001 || this.intro < .995;
+    if (!rapide && t - this._holeT < 1 / 24) return;
+    this._holeT = t;
     const c = this.camera; c.updateMatrixWorld(); this.hu.uCam.value.copy(c.position); this.hu.uTime.value = t; this.hu.uDive.value = this.dive ** 3;
     this.hu.uInv.value.copy(c.projectionMatrix).multiply(c.matrixWorldInverse).invert();
     renderer.setRenderTarget(this.rt); renderer.render(this.holeScene, this.orth); renderer.setRenderTarget(null);

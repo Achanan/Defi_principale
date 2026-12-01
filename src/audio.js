@@ -1,5 +1,6 @@
-// Toute la bande-son est synthétisée ici (WebAudio). Partition originale : aucun extrait
-// de musique existante, donc aucun droit à demander.
+// Toute la bande-son est pilotée ici. La musique vient du fichier public/audio/musique.mp3
+// (Hans Zimmer, thème d’Interstellar) ; si le fichier manque, une partition pour orgue est
+// synthétisée en direct. Les effets (roue, cloches, plongée) sont toujours synthétisés.
 
 const NOTE = { C: 0, 'C#': 1, D: 2, 'D#': 3, E: 4, F: 5, 'F#': 6, G: 7, 'G#': 8, A: 9, 'A#': 10, B: 11 };
 const hz = (n) => { const m = n.match(/^([A-G]#?)(\d)$/); return 440 * 2 ** ((NOTE[m[1]] - 9) / 12 + (+m[2] - 4)); };
@@ -100,21 +101,33 @@ export class Sound {
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     this.noise = nb;
 
-    if (!(await this.morceau())) { this.score = new Score(ctx, this.music); this.next = ctx.currentTime + .4; this.timer = setInterval(() => this.pump(), 250); this.pump(); }
-    document.addEventListener('visibilitychange', () => { if (document.hidden) { ctx.suspend(); this.piste?.pause(); } else { ctx.resume(); this.piste?.play(); } });
+    // Le contexte doit être réveillé par le geste de l'utilisateur AVANT de lancer le fichier audio.
     await ctx.resume();
+    if (!(await this.morceau())) {
+      this.score = new Score(ctx, this.music); this.next = ctx.currentTime + .4;
+      this.timer = setInterval(() => this.pump(), 250); this.pump();
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) { ctx.suspend().catch(() => {}); this.piste?.pause(); }
+      else { ctx.resume().catch(() => {}); this.piste?.play().catch(() => {}); }
+    });
     this.apply(2.5);
   }
 
   // Un fichier déposé dans public/audio/ (musique.mp3, .ogg ou .m4a) remplace la partition.
+  // On ne teste pas l'en-tête HTTP : certains serveurs le refusent. On essaie simplement de lire.
   async morceau() {
     for (const ext of ['mp3', 'ogg', 'm4a']) {
-      const url = `${import.meta.env.BASE_URL}audio/musique.${ext}`;
-      const r = await fetch(url, { method: 'HEAD' }).catch(() => null);
-      if (!r?.ok || !/^(audio|video|application\/ogg)/.test(r.headers.get('content-type') ?? '')) continue;
-      const a = new Audio(url); a.loop = true; a.preload = 'auto';
-      const g = this.ctx.createGain(); g.gain.value = .55; this.ctx.createMediaElementSource(a).connect(g); g.connect(this.music);
-      try { await a.play(); this.piste = a; return true; } catch { return false; }
+      const a = new Audio(`${import.meta.env.BASE_URL}audio/musique.${ext}`);
+      a.loop = true; a.preload = 'auto'; a.volume = 1;
+      try {
+        const src = this.ctx.createMediaElementSource(a);
+        const g = this.ctx.createGain(); g.gain.value = 1;
+        src.connect(g); g.connect(this.music);
+        await a.play();
+        this.piste = a; this.pisteGain = g;
+        return true;
+      } catch { a.pause(); a.removeAttribute('src'); a.load(); }
     }
     return false;
   }
@@ -129,7 +142,7 @@ export class Sound {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     this.master.gain.setTargetAtTime(this.s.muet ? 0 : 1, now, t / 3);
-    this.music.gain.setTargetAtTime(this.s.volMusique * .7 * this.duck, now, t / 3);
+    this.music.gain.setTargetAtTime(this.s.muet ? 0 : this.s.volMusique * .95 * this.duck, now, t / 3);
     this.fx.gain.setTargetAtTime(this.s.volEffets, now, .05);
   }
 
@@ -161,6 +174,19 @@ export class Sound {
     this.burst(a ? 2300 : 1900, 8, .32 * k, .035, t + .021);
     this.ping(a ? 210 : 175, .16 * k, .09, t);
     if (strong > .6) this.ping(98, .28 * strong, .5, t);
+  }
+
+  // La roue des années : un cliquet métallique large, comme un cadenas à molette.
+  // Le son change de hauteur selon le sens du défilement, et s'épaissit quand on tourne vite.
+  annee(dir = 1, force = 1) {
+    if (!this.on) return;
+    const t = this.ctx.currentTime + .004, d = dir < 0 ? .84 : 1, k = .45 + force * .55;
+    this.burst(3300 * d, 5.5, .34 * k, .028, t);
+    this.ping(1580 * d, .06 * k, .055, t, 'triangle');
+    this.burst(2250 * d, 8.5, .22 * k, .038, t + .014);
+    this.ping(246 * d, .12 * k, .12, t);
+    this.ping(123 * d, .08 * k, .2, t + .004);
+    if (force > .7) this.burst(820 * d, 1.1, .07 * k, .16, t + .01);
   }
 
   bell(step = 0) {
@@ -216,19 +242,77 @@ export class Sound {
   }
 }
 
-// Guide vocal (lecture à voix haute par le navigateur)
+// Guide vocal (lecture à voix haute par le navigateur).
+// Les voix arrivent souvent APRÈS le chargement de la page : on attend « voiceschanged »,
+// puis on choisit une voix française masculine et on découpe le texte (Chrome coupe les
+// longues lectures au bout d'un quart de minute).
 export const voice = {
   dispo: 'speechSynthesis' in window,
-  lire(texte, sound, fin) {
-    if (!this.dispo) return;
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(texte);
-    u.lang = 'fr-FR'; u.rate = .96;
-    const v = speechSynthesis.getVoices().find((x) => x.lang?.startsWith('fr'));
-    if (v) u.voice = v;
-    sound.setDuck(.3);
-    u.onend = u.onerror = () => { sound.setDuck(1); fin?.(); };
-    speechSynthesis.speak(u);
+  _voix: null, _token: 0, _timer: null,
+  _voixDispo() { try { return speechSynthesis.getVoices() || []; } catch { return []; } },
+  _choisir() {
+    const vs = this._voixDispo(); if (!vs.length) return null;
+    const fr = vs.filter((v) => /^fr/i.test(v.lang || ''));
+    // Voix masculine : noms connus sur Windows, macOS, iOS, Android et Linux.
+    const homme = /(thomas|daniel|paul|henri|alain|jacques|pierre|yves|jean|guy|bernard|marc|luc|rémy|remy|male|homme)/i;
+    const femme = /(amelie|amélie|audrey|aurelie|aurélie|marie|julie|chantal|virginie|female|femme|google français|google francais)/i;
+    return fr.find((v) => homme.test(v.name)) || fr.find((v) => !femme.test(v.name)) || fr[0] || null;
   },
-  stop(sound) { if (this.dispo) speechSynthesis.cancel(); sound.setDuck(1); },
+  _attendreVoix(ms = 1500) {
+    if (!this.dispo) return Promise.resolve(null);
+    if (this._voixDispo().length) { this._voix = this._choisir(); return Promise.resolve(this._voix); }
+    return new Promise((ok) => {
+      let fini = false, timer = 0;
+      const done = () => {
+        if (fini) return; fini = true; try { speechSynthesis.onvoiceschanged = null; } catch { /* rien */ }
+        clearTimeout(timer); this._voix = this._choisir(); ok(this._voix);
+      };
+      try { speechSynthesis.onvoiceschanged = done; } catch { /* rien */ }
+      timer = setTimeout(done, ms);
+      try { speechSynthesis.getVoices(); } catch { /* rien */ }
+    });
+  },
+  preparer() { this._attendreVoix(2200).catch(() => {}); },
+  _decouper(texte = '') {
+    const phrases = String(texte).replace(/\s+/g, ' ').match(/[^.!?…]+[.!?…]*/g) || [String(texte)];
+    const out = []; let buf = '';
+    for (const p of phrases) {
+      const s = p.trim(); if (!s) continue;
+      if ((buf ? buf.length + 1 : 0) + s.length > 170) { if (buf) out.push(buf); buf = s; }
+      else buf = buf ? `${buf} ${s}` : s;
+    }
+    if (buf) out.push(buf);
+    return out.filter(Boolean);
+  },
+  async lire(texte, sound, fin) {
+    if (!this.dispo) { fin?.(); return; }
+    const token = ++this._token;
+    try { speechSynthesis.cancel(); } catch { /* rien */ }
+    clearInterval(this._timer);
+    const voix = this._voix || (await this._attendreVoix(1600));
+    if (token !== this._token) return;
+    const parts = this._decouper(texte); if (!parts.length) { fin?.(); return; }
+    sound.setDuck(.26);
+    let i = 0;
+    const fini = () => { if (token !== this._token) return; clearInterval(this._timer); this._timer = null; sound.setDuck(1); fin?.(); };
+    const suivant = () => {
+      if (token !== this._token) return;
+      if (i >= parts.length) return fini();
+      const u = new SpeechSynthesisUtterance(parts[i++]);
+      const masculin = /(thomas|daniel|paul|henri|alain|jacques|pierre|yves|jean|guy|bernard|marc|luc|rémy|remy|male|homme)/i.test(voix?.name || '');
+      u.lang = 'fr-FR'; u.rate = .92; u.pitch = masculin ? .82 : .74; u.volume = 1;
+      if (voix) u.voice = voix;
+      u.onend = suivant;
+      u.onerror = (e) => { if (e.error === 'interrupted' || e.error === 'canceled') return; suivant(); };
+      try { speechSynthesis.speak(u); } catch { suivant(); }
+    };
+    // Chrome suspend la synthèse après quelques secondes : on la relance en douceur.
+    this._timer = setInterval(() => { try { if (speechSynthesis.paused) speechSynthesis.resume(); } catch { /* rien */ } }, 4000);
+    suivant();
+  },
+  stop(sound) {
+    this._token++; clearInterval(this._timer); this._timer = null;
+    try { speechSynthesis.cancel(); } catch { /* rien */ }
+    sound.setDuck(1);
+  },
 };

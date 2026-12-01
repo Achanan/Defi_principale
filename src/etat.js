@@ -4,8 +4,8 @@ const ecrire = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } c
 
 const calmeSysteme = matchMedia('(prefers-reduced-motion: reduce)').matches;
 export const reglages = {
-  muet: true, volMusique: .3, volEffets: .7, taille: 1, dys: false, contraste: false,
-  calme: calmeSysteme, figer: calmeSysteme, minuteur: !calmeSysteme, texte: false, ...lire('musee-reglages', {}),
+  muet: true, volMusique: .42, volEffets: .7, taille: 1, dys: false, contraste: false,
+  calme: calmeSysteme, figer: calmeSysteme, texte: false, ...lire('musee-reglages', {}),
 };
 export function appliquer() {
   const d = document.documentElement;

@@ -75,14 +75,14 @@ export class Formes {
   constructor(canvas) {
     this.c = canvas; const r = (this.r = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, premultipliedAlpha: true })); r.setClearColor(0, 0); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.2; r.autoClear = false;
     this.scene = new THREE.Scene(); this.scene.environment = environnement(r, null); this.scene.environmentIntensity = 1.5; this.scene.add(new THREE.HemisphereLight('#fff2e0', '#3a4460', 1.6)); const d = new THREE.DirectionalLight('#fff4e2', 2.6); d.position.set(-260, 420, 900); const d2 = new THREE.DirectionalLight('#cfe0ff', 1.6); d2.position.set(400, -60, 800); this.scene.add(d2); this.scene.add(d);
-    this.cam = new THREE.OrthographicCamera(0, 1, 0, -1, -2000, 2000); this.m = new Map(); this.mx = this.my = null; this.sale = true; this.calme = false;
+    this.cam = new THREE.OrthographicCamera(0, 1, 0, -1, -2000, 2000); this.m = new Map(); this.mx = this.my = null; this.sale = true; this.calme = false; this._dernierT = 0;
     const M = {}; for (const k of ['or', 'titane', 'acier', 'obsidienne', 'porcelaine']) { let x; M[k] = () => (x ||= mat[k]()); } M.titane().color.set('#c4c8d0'); M.titane().roughness = .3; M.titane().emissive.set('#26282e'); M.or().emissive.set('#3d2409'); M.acier().emissive.set('#22252b'); M.or().color.set('#f0bb6c'); this.mats = M;
     addEventListener('pointermove', (e) => { this.mx = e.clientX; this.my = e.clientY; }, { passive: true }); new MutationObserver(() => { this.sale = true; }).observe(document.body, { childList: true, subtree: true });
     addEventListener('resize', () => this.taille()); this.taille(); this.devant(); document.documentElement.dataset.formes = 1;
   }
 
   devant() { try { if (this.c.matches(':popover-open')) this.c.hidePopover(); this.c.showPopover(); } catch { /* navigateur sans popover : le canevas reste en position fixe */ } }
-  taille() { this.r.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); this.r.setSize(innerWidth, innerHeight, false); this.cam.right = innerWidth; this.cam.bottom = -innerHeight; this.cam.updateProjectionMatrix(); }
+  taille() { this.r.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5)); this.r.setSize(innerWidth, innerHeight, false); this.cam.right = innerWidth; this.cam.bottom = -innerHeight; this.cam.updateProjectionMatrix(); }
   couleur(c) { acc.lerp(c, .12); }
   comptes(l) { comptes = l; }
 
@@ -93,18 +93,21 @@ export class Formes {
   }
 
   frame(t, dt) {
+    // Le calque des commandes 3D vit à 30 images/s : invisible à l'œil, deux fois moins coûteux.
+    const ecoule = t - this._dernierT; if (ecoule < 1 / 30 - .002) return;
+    this._dernierT = t; const pas = Math.min(.1, ecoule);
     if (this.sale) this.trier(); this.r.setScissorTest(false); this.r.clear(); const G = new Map(); let n = 0; const dlg = document.querySelector('dialog[open]'), couvre = document.body.dataset.cartel === '1' && (innerWidth <= 860 || document.body.classList.contains('texte'));
     for (const [el, f] of this.m) {
       const r = el.getBoundingClientRect(), ok = r.width > 2 && r.bottom > 0 && r.top < innerHeight && (el.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) ?? true) && !f.hote.closest('[inert]') && !(dlg && !dlg.contains(el)) && !(couvre && f.hote.closest('#pied,#plan')); f.g.visible = false; if (!ok) { f.a = 0; continue; } n++;
-      f.a = Math.min(1, f.a + dt * 2.4); const H = f.hote, sur = !H.disabled && (H.matches(':hover,:focus-visible') || !!f.champ?.matches(':focus-visible')), pr = H.matches(':active') && !H.disabled; f.h += ((sur ? 1 : 0) - f.h) * K(dt, 8); f.p += ((pr ? 1 : 0) - f.p) * K(dt, 20);
+      f.a = Math.min(1, f.a + pas * 2.4); const H = f.hote, sur = !H.disabled && (H.matches(':hover,:focus-visible') || !!f.champ?.matches(':focus-visible')), pr = H.matches(':active') && !H.disabled; f.h += ((sur ? 1 : 0) - f.h) * K(pas, 8); f.p += ((pr ? 1 : 0) - f.p) * K(pas, 20);
       const cx = r.left + r.width / 2, cy = r.top + r.height / 2, u = f.i.userData, s = { h: f.h, on: f.champ?.type === 'checkbox' ? f.champ.checked : (H.getAttribute('aria-pressed') ?? H.getAttribute('aria-expanded') ?? H.getAttribute('aria-current')) === 'true' || H.dataset.on === '1', faux: H.classList.contains('faux'), v: f.champ ? (f.champ.value - f.champ.min) / (f.champ.max - f.champ.min) : 0, mx: sur && f.champ ? this.mx : null };
       f.g.position.set(cx, -cy, 0);
       const e = 1 - (1 - f.a) ** 3;
       if (u.libre) { f.g.scale.set(e, 1, 1); } else {
-        const dx = this.mx === null ? 0 : THREE.MathUtils.clamp((this.mx - cx) / 420, -1, 1), dy = this.my === null ? 0 : THREE.MathUtils.clamp((this.my - cy) / 420, -1, 1); f.rx += (dy * .55 - f.rx) * K(dt, 5); f.ry += (dx * .65 - f.ry) * K(dt, 5);
+        const dx = this.mx === null ? 0 : THREE.MathUtils.clamp((this.mx - cx) / 420, -1, 1), dy = this.my === null ? 0 : THREE.MathUtils.clamp((this.my - cy) / 420, -1, 1); f.rx += (dy * .55 - f.rx) * K(pas, 5); f.ry += (dx * .65 - f.ry) * K(pas, 5);
         f.g.rotation.set(f.rx + .12, f.ry + (u.y ?? 0) + (1 - e) * 2.4, u.z ?? 0); f.g.scale.setScalar((Math.min(r.width, r.height) / 2) * .84 * e * (1 + f.h * .1 - f.p * .16) * (H.disabled ? .72 : 1));
       }
-      f.up(s, this.calme ? 0 : t, dt, r); (G.get(f.clip) ?? G.set(f.clip, []).get(f.clip)).push(f);
+      f.up(s, this.calme ? 0 : t, pas, r); (G.get(f.clip) ?? G.set(f.clip, []).get(f.clip)).push(f);
     }
     if (!n) return;
     for (const [clip, L] of G) { L.forEach((f) => { f.g.visible = true; }); if (clip) { const c = clip.getBoundingClientRect(); this.r.setScissorTest(true); this.r.setScissor(c.left, innerHeight - c.bottom, c.width, c.height); } else this.r.setScissorTest(false); this.r.render(this.scene, this.cam); L.forEach((f) => { f.g.visible = false; }); }
