@@ -128,9 +128,15 @@ body[data-etat='voyage'] .entete h2 { filter: blur(1.5px); }
 
 #pied { position: fixed; z-index: 20; inset: auto 0 0; padding: 0 var(--m) clamp(6px, 1.4vh, 14px); pointer-events: none; background: linear-gradient(transparent, rgb(4 3 6 / .55) 60%); }
 #pied > * { pointer-events: auto; max-width: 1180px; margin-inline: auto; }
-.frise { display: flex; align-items: center; gap: 14px; } .regle { position: relative; flex: 1; height: 70px; } .regle i { position: absolute; inset: 0 0 22px; }
-.regle input { position: absolute; inset: 0 0 22px; width: 100%; height: 48px; margin: 0; opacity: 0; cursor: pointer; } .regle:has(input:focus-visible) { outline: 2px solid var(--acc); outline-offset: 4px; border-radius: 4px; }
-.bornes { position: absolute; inset: auto 0 0; display: flex; justify-content: space-between; font-size: .82rem; color: var(--gris); }
+.frise { display: flex; align-items: center; gap: 14px; }
+.regle { position: relative; flex: 1; height: 70px; cursor: ew-resize; touch-action: none; user-select: none; border-radius: 6px; }
+.regle:hover { background: rgb(255 255 255 / .025); } .regle.prise { cursor: grabbing; background: rgb(255 255 255 / .04); }
+.regle i { position: absolute; inset: 0 0 22px; pointer-events: none; }
+.regle::before { content: ''; position: absolute; left: 50%; bottom: 19px; width: 1px; height: 44px; background: linear-gradient(transparent, var(--acc) 38%, transparent); opacity: .55; pointer-events: none; }
+.regle input { position: absolute; inset: 0 0 22px; width: 100%; height: 48px; margin: 0; opacity: 0; pointer-events: none; cursor: ew-resize; }
+.regle:has(input:focus-visible) { outline: 2px solid var(--acc); outline-offset: 4px; border-radius: 4px; }
+.bornes { position: absolute; inset: auto 0 0; display: flex; justify-content: space-between; align-items: center; font-size: .82rem; color: var(--gris); pointer-events: none; }
+.bornes output { font: 1.06rem/1 var(--titre); color: var(--ivoire); text-shadow: 0 0 16px var(--acc); min-width: 4.5ch; text-align: center; }
 .bas { display: flex; justify-content: space-between; align-items: center; gap: 12px; } #sauves { color: var(--acc); font-size: .9rem; }
 #visite { display: flex; gap: 14px; align-items: center; justify-content: center; margin-bottom: 2px; text-shadow: 0 0 10px #000; } #visite div { display: flex; gap: 6px; align-items: center; } #visite .f i { width: 28px; height: 28px; } #visite .f.fleche { min-width: 40px; min-height: 40px; }
 @media (min-width: 861px) { body[data-cartel='1'] #visite { justify-content: flex-start; } body:not(.texte) #cartel .pas { display: none; } }
@@ -152,7 +158,7 @@ html[data-contraste='1'] #plan, body.texte #plan { background: #060509; }
 #reglages h2 { font-size: 1.7rem; letter-spacing: .06em; margin-bottom: 10px; } #reglages label { display: flex; justify-content: space-between; align-items: center; gap: 18px; padding: 5px 0; min-height: 46px; cursor: pointer; } #reglages label > span:first-child { flex: 1; } #reglages small { display: block; color: var(--gris); font-size: .86rem; }
 #reglages i[data-forme='levier'] { width: 62px; height: 62px; flex: none; margin: -10px 0; } #reglages .glis { position: relative; width: 190px; height: 40px; flex: none; } #reglages .glis i { position: absolute; inset: 0; } #reglages .glis input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; } #reglages label:has(input:focus-visible) { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 4px; }
 #reglages select { background: rgb(255 255 255 / .06); border: 0; border-bottom: 1px solid rgb(255 255 255 / .5); padding: 8px 10px; } #reglages option { background: #111; } #reglages .f { margin: 10px auto 0; display: flex; }
-html:not([data-formes]) #reglages input.vh { position: static !important; width: 24px; height: 24px; clip-path: none; margin: 0; } html:not([data-formes]) .regle input, html:not([data-formes]) .glis input { opacity: 1 !important; }
+html:not([data-formes]) #reglages input.vh { position: static !important; width: 24px; height: 24px; clip-path: none; margin: 0; } html:not([data-formes]) .regle input, html:not([data-formes]) .glis input { opacity: 1 !important; } html:not([data-formes]) .regle input { pointer-events: auto !important; }
 
 body.texte #scene, body.texte #main, body.texte #pied { display: none; }
 body.texte #cartel { top: 50%; left: 50%; right: auto; translate: -50% -50%; max-height: 88dvh; width: min(700px, calc(100vw - 24px)); } body.texte[data-cartel='1'] #plan { opacity: .2; } body.texte #cartel::before { transform: none; animation: none; background: #101016; }

@@ -11,6 +11,8 @@ import { accent } from './world/engine.js';
 const body = document.body, canvas = $('#scene'), sound = new Sound(reglages);
 let formes = null, world = null, dial = null, cor = null, etat = 'seuil', annee = 2026, visite = null, retourFocus = null;
 let dernierLabels = 0, gesteVu = false;
+// Frise du bas : on garde une position flottante pour que les années défilent sous le curseur.
+let rouePos = annee - 2006, roueDerniere = annee, roueTimer = 0, rouePrise = null, roueVitesse = 0, roueTemps = 0;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
 const pluriel = (y) => { const n = deLAnnee(y).length; return y > 2026 ? `${n} souvenir du futur` : `${n} réussite${n > 1 ? 's' : ''}`; };
@@ -49,8 +51,59 @@ function poser(e) {
 }
 function majAnnee(y) {
   body.dataset.futur = y > 2026 ? 1 : 0; $('#station-t').textContent = y; $('#station-s').textContent = y > 2026 ? `${pluriel(y)}, entièrement imaginé` : pluriel(y);
-  $('#frise').value = y; $('#frise').setAttribute('aria-valuetext', `${y}, ${pluriel(y)}`); $('#f-moins').disabled = y <= 2006; $('#f-plus').disabled = y >= 2046;
+  clearTimeout(roueTimer); rouePos = y - 2006; roueDerniere = y;
+  $('#frise').value = y; $('#frise').dataset.v = rouePos; $('#frise').setAttribute('aria-valuetext', `${y}, ${pluriel(y)}`);
+  $('#roue-annee').textContent = y; $('#f-moins').disabled = y <= 2006; $('#f-plus').disabled = y >= 2046;
 }
+
+// ---------- Frise des années (dans chaque salle) ----------
+const roue = $('#roue'), frise = $('#frise');
+const rouePas = () => clamp((roue.clientWidth - 20) / 12, 20, 90);
+const roueActive = () => etat === 'station' && !cartel.ouvert && !plan.ouvert && !$('#reglages').open;
+function roueApercu(pos, son = true) {
+  rouePos = clamp(pos, 0, 40);
+  const y = 2006 + Math.round(rouePos);
+  frise.dataset.v = rouePos.toFixed(2); frise.value = y;
+  frise.setAttribute('aria-valuetext', `${y}, ${pluriel(y)}`);
+  $('#roue-annee').textContent = y;
+  if (son && y !== roueDerniere) { sound.annee(y > roueDerniere ? 1 : -1, .45); roueDerniere = y; }
+}
+function roueArreter() {
+  clearTimeout(roueTimer);
+  const cible = clamp(Math.round(rouePos), 0, 40), y = 2006 + cible;
+  roueApercu(cible, false); roueDerniere = y;
+  roueTimer = setTimeout(() => { if (etat === 'station' && y !== annee) allerA(y, null, true); }, 130);
+}
+roue.addEventListener('pointerdown', (e) => {
+  if (!roueActive() || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  clearTimeout(roueTimer); rouePrise = { x: e.clientX }; roueVitesse = 0; roueTemps = performance.now();
+  roue.setPointerCapture(e.pointerId); roue.classList.add('prise'); e.preventDefault();
+});
+roue.addEventListener('pointermove', (e) => {
+  if (!rouePrise) return;
+  const now = performance.now(), dx = e.clientX - rouePrise.x; rouePrise.x = e.clientX;
+  const delta = -dx / rouePas(), avant = rouePos;
+  rouePos = clamp(rouePos + delta, 0, 40);
+  roueVitesse = rouePos === avant ? 0 : delta / Math.max(8, now - roueTemps);
+  roueTemps = now; roueApercu(rouePos); e.preventDefault();
+});
+function roueLacher() {
+  if (!rouePrise) return;
+  rouePrise = null; roue.classList.remove('prise');
+  roueApercu(clamp(rouePos + clamp(roueVitesse * 140, -4, 4), 0, 40), false);
+  roueArreter();
+}
+roue.addEventListener('pointerup', roueLacher);
+roue.addEventListener('pointercancel', () => { if (!rouePrise) return; rouePrise = null; roue.classList.remove('prise'); roueArreter(); });
+roue.addEventListener('wheel', (e) => {
+  if (!roueActive()) return;
+  e.preventDefault(); e.stopPropagation();
+  const d = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+  const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1;
+  roueApercu(clamp(rouePos + d * unit / 100, 0, 40));
+  clearTimeout(roueTimer); roueTimer = setTimeout(roueArreter, 230);
+}, { passive: false });
+roueApercu(rouePos, false);
 
 async function entrer(avecSon) {
   reglages.muet = !avecSon; appliquer(); majSon(); if (avecSon) await sound.start().catch(() => {});
@@ -91,13 +144,13 @@ const crochets = new Set();
 
 // ---------- Voyage ----------
 let voyageEnCours = false;
-async function allerA(y, id = null) {
+async function allerA(y, id = null, rapide = false) {
   y = clamp(y, 2006, 2046); if (voyageEnCours || etat === 'plongee') { if (etat === 'station' || etat === 'voyage') majAnnee(annee); return; }
   app.fermerCartel(false);
   if (etat !== 'station') { voyageEnCours = true; annee = y; await plonger(y); voyageEnCours = false; } else if (y !== annee) {
     voyageEnCours = true; const de = annee; annee = y; poser('voyage'); app.annoncer(`Voyage vers ${y}`);
     if (reglages.calme) { $('#voile').classList.add('noir'); await attendre(280); cor.place(y); }
-    else { const dur = clamp(1.35 + Math.abs(y - de) * .09, 1.55, 3.7); sound.warp(dur); await cor.go(null, y, dur); }
+    else { const dur = rapide ? clamp(.8 + Math.abs(y - de) * .055, .9, 2) : clamp(1.35 + Math.abs(y - de) * .09, 1.55, 3.7); sound.warp(dur); await cor.go(null, y, dur); }
     arriver(y, !id); voyageEnCours = false;
   }
   if (id) ouvrirOeuvre(id);
@@ -158,8 +211,8 @@ function modeTexte() {
 $('#entrer-son').onclick = () => { voice.preparer(); entrer(true); }; $('#entrer-muet').onclick = () => { voice.preparer(); entrer(false); };
 $('#partir').onclick = partir; $('#moins').onclick = () => tourner(annee - 1); $('#plus').onclick = () => tourner(annee + 1);
 $('#annee').oninput = (e) => tourner(+e.target.value); $('#annee').onkeydown = (e) => { if (e.key === 'Enter') partir(); };
-$('#f-moins').onclick = () => allerA(annee - 1); $('#f-plus').onclick = () => allerA(annee + 1);
-$('#frise').oninput = (e) => { if (etat === 'station') { $('#station-t').textContent = e.target.value; sound.tick(.3); } }; $('#frise').onchange = (e) => allerA(+e.target.value);
+$('#f-moins').onclick = () => { clearTimeout(roueTimer); allerA(annee - 1, null, true); }; $('#f-plus').onclick = () => { clearTimeout(roueTimer); allerA(annee + 1, null, true); };
+$('#frise').oninput = (e) => { if (etat === 'station') roueApercu(+e.target.value - 2006); }; $('#frise').onchange = () => { if (etat === 'station') roueArreter(); };
 $('#retour').onclick = async () => { if (etat !== 'station') return; $('#voile').classList.add('noir'); await attendre(300); dial.intro = .35; ouvrirChrono(); $('#voile').classList.remove('noir'); };
 $('#oeuvres').onclick = (e) => { const b = e.target.closest('button'); if (b) ouvrirOeuvre(b.dataset.id); };
 $('#oeuvres').addEventListener('focusin', (e) => { if (e.target.matches(':focus-visible')) cor.turnTo(e.target.dataset.id); });
@@ -168,7 +221,7 @@ addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { if (cartel.ouvert) app.fermerCartel(); else if (plan.ouvert) fermerPlan(); return; }
   if (e.target.matches('input,select,textarea') || plan.ouvert || e.ctrlKey || e.metaKey || e.altKey) return;
   const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (!d) return;
-  if (etat === 'chrono') tourner(annee + d); else if (etat === 'station' && !cartel.ouvert) allerA(annee + d);
+  if (etat === 'chrono') tourner(annee + d); else if (etat === 'station' && !cartel.ouvert) allerA(annee + d, null, true);
 });
 
 let prise = null, cumul = 0, molette = 0;
@@ -201,7 +254,7 @@ addEventListener('wheel', (e) => {
   if (plan.ouvert || cartel.ouvert || $('#reglages').open || e.target.closest?.('input, select, textarea, dialog')) return;
   e.preventDefault(); const d = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX, now = performance.now(); if (now - molette > 260) cumul = 0; molette = now; cumul += d;
   if (etat === 'chrono' && Math.abs(cumul) > 50) { tourner(annee + Math.sign(cumul)); cumul = 0; }
-  if (etat === 'station' && !cartel.ouvert && Math.abs(cumul) > 220) { const s = Math.sign(cumul); cumul = 0; allerA(annee + s); }
+  if (etat === 'station' && !cartel.ouvert && Math.abs(cumul) > 220) { const s = Math.sign(cumul); cumul = 0; allerA(annee + s, null, true); }
 }, { passive: false });
 
 // ---------- Boucle ----------

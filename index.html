@@ -52,7 +52,7 @@
     <div class="entete">
       <h2 id="station-t" tabindex="-1"></h2>
       <p id="station-s"></p>
-      <p id="station-a" class="aide">Glissez pour regarder autour de vous · molette ou <kbd>←</kbd><kbd>→</kbd> pour changer d’année</p>
+      <p id="station-a" class="aide">Glissez la scène · glissez la frise ou utilisez la molette pour changer d’année</p>
     </div>
     <ul id="oeuvres" aria-label="Œuvres exposées cette année"></ul>
   </section>
@@ -64,10 +64,10 @@
   <div id="visite" hidden></div>
   <div class="frise">
     <button type="button" class="f fleche" id="f-moins" aria-label="Année précédente"><i data-forme="gauche" aria-hidden="true"></i></button>
-    <div class="regle">
+    <div class="regle" id="roue" title="Glissez ou faites défiler pour changer d’année">
       <i data-forme="regle" aria-hidden="true"></i>
-      <input type="range" id="frise" min="2006" max="2046" step="1" aria-label="Frise chronologique, année affichée">
-      <p class="bornes" aria-hidden="true"><span>2006</span><span>aujourd’hui</span><span>2046</span></p>
+      <input type="range" id="frise" min="2006" max="2046" step="1" value="2026" aria-label="Frise des années : glissez ou utilisez la molette">
+      <p class="bornes" aria-hidden="true"><span>2006</span><output id="roue-annee">2026</output><span>2046</span></p>
     </div>
     <button type="button" class="f fleche" id="f-plus" aria-label="Année suivante"><i data-forme="droite" aria-hidden="true"></i></button>
   </div>

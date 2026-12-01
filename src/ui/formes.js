@@ -64,9 +64,21 @@ const F = {
     g.userData.libre = true; const n = 41, geo = new THREE.CapsuleGeometry(.5, 1, 6, 14), I = new THREE.InstancedMesh(geo, new THREE.MeshPhysicalMaterial({ color: '#fff', metalness: 1, roughness: .24 }), n), o = new THREE.Object3D(), c = new THREE.Color(); I.frustumCulled = false; g.add(I); const H = new Float32Array(n);
     const cur = new THREE.Group(); g.add(cur); me(cur, tore(1, .13, 60), m.or()); const f = feu(1.4), p = me(cur, boule(.36), f); void p; const fil = me(g, cyl(.5, .5, 1), m.titane(), [0, 0, 0], [0, 0, Math.PI / 2]); let q = null;
     return (s, t, dt, r) => {
-      const w = r.width - 20, base = -r.height / 2 + 7; fil.scale.set(2.2, w, 2.2); fil.position.y = base; if (q === null) q = s.v; q += (s.v - q) * K(dt, 10); const mx = s.mx === null ? null : s.mx - r.left - r.width / 2;
-      for (let i = 0; i < n; i++) { const x = (i / 40 - .5) * w, prox = mx === null ? 0 : Math.exp(-(((x - mx) / 34) ** 2)), here = Math.exp(-(((x - (q - .5) * w) / 11) ** 2)); const h = 4 + (comptes[i] || 0) * 3.8 + prox * 10 + here * 6; H[i] += (h - H[i]) * K(dt, 12); o.position.set(x, base + 3 + H[i] / 2, 0); o.scale.set(3.6 + prox * 1.3, Math.max(1.5, H[i] - 3.6), 3.6 + prox); o.updateMatrix(); I.setMatrixAt(i, o.matrix); c.set(i <= 20 ? '#d9a35c' : '#a9c6e6').lerp(acc, here * .8).multiplyScalar(.9 + prox * .7 + here * .8); I.setColorAt(i, c); }
-      I.instanceMatrix.needsUpdate = true; I.instanceColor.needsUpdate = true; cur.position.set((q - .5) * w, base, 10); cur.scale.setScalar(9.5 + s.h * 1.5); cur.rotation.y = t * .8; teindre(f, 1.6);
+      // La frise défile sous un repère fixe : les années passent, le curseur reste au centre.
+      const w = Math.max(60, r.width - 20), base = -r.height / 2 + 7, pas = Math.max(20, w / 12), centre = () => (q ?? s.v) * 40;
+      fil.scale.set(2.2, w, 2.2); fil.position.y = base; if (q === null) q = s.v; q += (s.v - q) * K(dt, 14); const mx = s.mx === null ? null : s.mx - r.left - r.width / 2;
+      for (let i = 0; i < n; i++) {
+        const d = i - centre(), dedans = Math.abs(d) < 7.2, x = d * pas;
+        const prox = !dedans || mx === null ? 0 : Math.exp(-(((x - mx) / 34) ** 2)), ici = Math.exp(-(d * d) / 1.1);
+        const h = dedans ? 4 + (comptes[i] || 0) * 3.8 + prox * 10 + ici * 6 : 0;
+        H[i] += (h - H[i]) * K(dt, 12);
+        o.position.set(x, base + 3 + H[i] / 2, 0);
+        o.scale.set(dedans ? 3.6 + prox * 1.3 : 0, Math.max(.01, H[i] - 3.6), dedans ? 3.6 + prox : 0);
+        o.updateMatrix(); I.setMatrixAt(i, o.matrix);
+        c.set(i <= 20 ? '#d9a35c' : '#a9c6e6').lerp(acc, ici * .8).multiplyScalar((.9 + prox * .7 + ici * .8) * (dedans ? 1 : 0));
+        I.setColorAt(i, c);
+      }
+      I.instanceMatrix.needsUpdate = true; I.instanceColor.needsUpdate = true; cur.position.set(0, base, 10); cur.scale.setScalar(9.5 + s.h * 1.5); cur.rotation.y = t * .8; teindre(f, 1.6);
     };
   },
 };
@@ -100,7 +112,7 @@ export class Formes {
     for (const [el, f] of this.m) {
       const r = el.getBoundingClientRect(), ok = r.width > 2 && r.bottom > 0 && r.top < innerHeight && (el.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) ?? true) && !f.hote.closest('[inert]') && !(dlg && !dlg.contains(el)) && !(couvre && f.hote.closest('#pied,#plan')); f.g.visible = false; if (!ok) { f.a = 0; continue; } n++;
       f.a = Math.min(1, f.a + pas * 2.4); const H = f.hote, sur = !H.disabled && (H.matches(':hover,:focus-visible') || !!f.champ?.matches(':focus-visible')), pr = H.matches(':active') && !H.disabled; f.h += ((sur ? 1 : 0) - f.h) * K(pas, 8); f.p += ((pr ? 1 : 0) - f.p) * K(pas, 20);
-      const cx = r.left + r.width / 2, cy = r.top + r.height / 2, u = f.i.userData, s = { h: f.h, on: f.champ?.type === 'checkbox' ? f.champ.checked : (H.getAttribute('aria-pressed') ?? H.getAttribute('aria-expanded') ?? H.getAttribute('aria-current')) === 'true' || H.dataset.on === '1', faux: H.classList.contains('faux'), v: f.champ ? (f.champ.value - f.champ.min) / (f.champ.max - f.champ.min) : 0, mx: sur && f.champ ? this.mx : null };
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2, u = f.i.userData, s = { h: f.h, on: f.champ?.type === 'checkbox' ? f.champ.checked : (H.getAttribute('aria-pressed') ?? H.getAttribute('aria-expanded') ?? H.getAttribute('aria-current')) === 'true' || H.dataset.on === '1', faux: H.classList.contains('faux'), v: f.champ ? (+(f.champ.dataset.v ?? f.champ.value) - f.champ.min) / (f.champ.max - f.champ.min) : 0, mx: sur && f.champ ? this.mx : null };
       f.g.position.set(cx, -cy, 0);
       const e = 1 - (1 - f.a) ** 3;
       if (u.libre) { f.g.scale.set(e, 1, 1); } else {
