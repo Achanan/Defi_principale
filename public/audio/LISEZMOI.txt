@@ -1,0 +1,2 @@
+Déposez ici musique.mp3 (ou .ogg, .m4a) pour remplacer la partition synthétisée.
+Le site le joue en boucle, à faible volume. Vérifiez que vous avez le droit de le diffuser.
