@@ -253,5 +253,7 @@ async function init() {
     if (import.meta.env.DEV) window.__m = { world, dial, cor, app, allerA, ouvrirOeuvre, sound, voice };
   } catch (err) { console.warn('3D indisponible, version texte', err); world = null; }
   if (!world || reglages.texte) modeTexte();
+  requestAnimationFrame(() => requestAnimationFrame(pret));
 }
-init().catch((e) => { console.error(e); $('#titre').textContent = 'Le musée n’a pas pu ouvrir'; $('.chapo').textContent = `${e.message}. Rechargez la page.`; });
+const pret = () => body.classList.add('pret'); setTimeout(pret, 10000);
+init().catch((e) => { pret(); console.error(e); $('#titre').textContent = 'Le musée n’a pas pu ouvrir'; $('.chapo').textContent = `${e.message}. Rechargez la page.`; });
