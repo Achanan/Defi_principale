@@ -1,18 +1,17 @@
 import * as THREE from 'three';
 import { NOISE } from './glsl.js';
-import { build, planetMaterial, halo, holoTime } from './models.js';
+import { build, planetMaterial, halo, holoTime, surPreparation } from './models.js';
 import { mat, annee3d, texture } from './matieres.js';
-import { Y0, N } from './dial.js';
+import { Y0, N } from './anneau.js';
 import { epoque, accent } from './engine.js';
 
 const D = 170, ARC = 18.5, FOV = 52;
 const BLANC = new THREE.Color('#fff8ee');
 const teinte = (y) => accent(y);
-const ease = (x) => (x < .5 ? 8 * x ** 4 : 1 - (-2 * x + 2) ** 4 / 2);
 const zOf = (y) => -(y - Y0) * D;
 const ASTRES = [
-  { carte: 'mars', rim: '#e0a080' }, { carte: 'jupiter', rim: '#e8c8a0' }, { carte: 'mercury', rim: '#3a3a3e' }, { carte: 'saturn', rim: '#e8d2a8', anneau: 1 }, { carte: 'neptune', rim: '#8fb4ff' },
-  { carte: 'venus_atmosphere', rim: '#f0cfa0' }, { carte: 'moon', rim: '#222226', relief: 2.4 }, { carte: 'uranus', rim: '#b8e8ee', anneau: .5 }, { mer: 1, a: '#4b5a3c', b: '#a59a6c', c: '#123c50', rim: '#a8e0d0' }, { carte: 'jupiter', teinte: '#b9c8ff', rim: '#b8c8ff' }, { a: '#54303c', b: '#b98a88', c: '#22121a', rim: '#ffb3b8' },
+  { carte: 'mars', rim: '#e0a080' }, { carte: 'jupiter', rim: '#e8c8a0' }, { carte: 'mercury', rim: '#3a3a3e' }, { carte: 'saturn', rim: '#e8d2a8', anneau: 1 }, { a: '#6b4a2c', b: '#c9a070', c: '#241a10', rim: '#f0cfa0' },
+  { carte: 'venus_atmosphere', rim: '#f0cfa0' }, { carte: 'moon', rim: '#222226', relief: 2.4 }, { carte: 'saturn', teinte: '#f2e4cc', rim: '#e8d2a8', anneau: .5 }, { carte: 'mercury', teinte: '#e8d8c0', rim: '#5a5044' }, { carte: 'jupiter', teinte: '#f0dcc0', rim: '#e8d0a8' }, { a: '#5a3a26', b: '#b98f68', c: '#22160e', rim: '#f0c8a0' },
 ];
 
 export class Corridor {
@@ -20,26 +19,26 @@ export class Corridor {
     this.w = world; this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(FOV, 1, .1, 900);
     this.yaw = this.tyaw = this.pitch = this.tpitch = 0;
-    this.z = zOf(2026); this.year = null; this.speed = 0; this.stations = new Map(); this.travel = null; this.focus = null;
+    this.z = zOf(2026); this.year = null; this.stations = new Map(); this.focus = null;
     this.shift = 0; this.fk = 0; this.focusPos = new THREE.Vector3();
     this._pv = new THREE.Vector3(); this._focusP = new THREE.Vector3(); this._camCible = new THREE.Vector3();
-    this.onGate = () => {};
-    this.D = D; this.dof = 0; this.mise = 18; this.mx = this.my = 0;
-    this.scene.environment = world.env; this.scene.environmentIntensity = .95;
-    this.key = new THREE.DirectionalLight('#fff0dc', 2.6); this.scene.add(this.key, this.key.target);
-    this.rim = new THREE.DirectionalLight('#b8ccff', 1.4); this.scene.add(this.rim, this.rim.target);
-    const k = this.key, sc = k.shadow.camera; k.castShadow = world.q.ombres; k.shadow.mapSize.set(2048, 2048); sc.left = -22; sc.right = 22; sc.top = 12; sc.bottom = -12; sc.near = 1; sc.far = 70; k.shadow.bias = -.0006; k.shadow.normalBias = .035; k.shadow.radius = 4;
-    this.buildSky(); this.buildStars(); this.buildTunnel(); this.buildDust(); this.buildGates();
+    this.D = D; this.decal = 0; this.net = 0; this.tnet = 0; this.elan = 0; this.dof = 0; this.mise = 18; this.mx = this.my = 0;
+    this.scene.environment = world.env; this.scene.environmentIntensity = .6;
+    this.key = new THREE.DirectionalLight('#fff0dc', 2.3); this.scene.add(this.key, this.key.target);
+    this.rim = new THREE.DirectionalLight('#ffe6c8', .35); this.scene.add(this.rim, this.rim.target);
+    const k = this.key, sc = k.shadow.camera; k.castShadow = world.q.ombres; k.shadow.mapSize.set(1536, 1536); sc.left = -22; sc.right = 22; sc.top = 12; sc.bottom = -12; sc.near = 1; sc.far = 70; k.shadow.bias = -.0006; k.shadow.normalBias = .035; k.shadow.radius = 4;
+    surPreparation((o) => { const r = world.renderer, av = r.getRenderTarget(); r.setRenderTarget(world.cinema.a); const p = r.compileAsync(o, this.camera, this.scene); r.setRenderTarget(av); return Promise.race([p, new Promise((ok) => setTimeout(ok, 2500))]).catch(() => {}); });
+    this.buildSky(); this.buildStars(); this.buildDust(); this.buildGates();
   }
 
   buildSky() {
-    this.su = { a: { value: null }, b: { value: null }, m: { value: 0 }, warp: { value: 0 }, sombre: { value: 0 } };
+    this.su = { a: { value: null }, b: { value: null }, m: { value: 0 }, sombre: { value: 0 } };
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(700, 64, 40), new THREE.ShaderMaterial({
       uniforms: this.su, side: THREE.BackSide, depthWrite: false, depthTest: false,
       vertexShader: 'varying vec3 d; void main(){ d=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-      fragmentShader: `varying vec3 d; uniform sampler2D a,b; uniform float m,warp,sombre;
-vec3 s(sampler2D t,vec2 u){ vec3 c=textureLod(t,u,0.).rgb; float l=dot(c,vec3(.3,.6,.1)); c=mix(vec3(l),c,1.25); return c*(.46+.14*l)*(1.-.28*smoothstep(.45,.95,l)); }
-void main(){ vec3 n=normalize(d); vec2 u=vec2(atan(n.x,-n.z)/6.2831853+.5,asin(clamp(n.y,-1.,1.))/3.14159265+.5); gl_FragColor=vec4(max(mix(s(a,u),s(b,u),m),0.)*(1.-warp*.55)*(1.-sombre*.5),1.); }`,
+      fragmentShader: `varying vec3 d; uniform sampler2D a,b; uniform float m,sombre;
+vec3 s(sampler2D t,vec2 u){ vec3 c=textureLod(t,u,0.).rgb; float l=dot(c,vec3(.3,.6,.1)); return vec3(1.,.87,.7)*l*(.4+.2*l)*(1.-.4*smoothstep(.45,.95,l)); }
+void main(){ vec3 n=normalize(d); vec2 u=vec2(atan(n.x,-n.z)/6.2831853+.5,asin(clamp(n.y,-1.,1.))/3.14159265+.5); gl_FragColor=vec4(max(mix(s(a,u),s(b,u),m),0.)*(1.-sombre*.5)*.05,1.); }`,
     }));
     this.sky.renderOrder = -10; this.scene.add(this.sky);
   }
@@ -54,7 +53,7 @@ void main(){ vec3 n=normalize(d); vec2 u=vec2(atan(n.x,-n.z)/6.2831853+.5,asin(c
   }
 
   buildStars() {
-    const n = 4200, L = 640, pos = new Float32Array(n * 6), tail = new Float32Array(n * 2), seed = new Float32Array(n * 2);
+    const n = 3400, L = 640, pos = new Float32Array(n * 6), tail = new Float32Array(n * 2), seed = new Float32Array(n * 2);
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2, r = 14 + Math.pow(Math.random(), .6) * 300, z = Math.random() * L, s = Math.random();
       for (let k = 0; k < 2; k++) { const j = i * 2 + k; pos.set([Math.cos(a) * r, Math.sin(a) * r, z], j * 3); tail[j] = k; seed[j] = s; }
@@ -65,39 +64,26 @@ void main(){ vec3 n=normalize(d); vec2 u=vec2(atan(n.x,-n.z)/6.2831853+.5,asin(c
     const vs = (pt) => `attribute float tail,seed; uniform float cz,len,L,pr; varying float vA,vS;
 void main(){ vec3 p=position; p.z=cz+60.-mod(cz+60.-p.z,L); p.z-=tail*len; vec4 m=modelViewMatrix*vec4(p,1.); float dist=-m.z; vS=seed;
  vA=smoothstep(L,L*.45,dist)*smoothstep(2.,20.,dist)*(.3+.7*seed)${pt ? '' : '*(1.-tail)'}; gl_Position=projectionMatrix*m; ${pt ? 'gl_PointSize=pr*clamp((.8+2.6*seed*seed*seed)*150./max(dist,30.),1.,5.);' : ''} }`;
-    const fs = (pt) => `varying float vA,vS; uniform vec3 teinte; void main(){ ${pt ? 'float d=length(gl_PointCoord-.5); float a=vA*smoothstep(.5,.05,d);' : 'float a=vA*.75;'} vec3 c=mix(vec3(1.,.98,.95),mix(teinte,vec3(.75,.85,1.),step(.5,fract(vS*7.))),.55); gl_FragColor=vec4(c*a*1.25,a); }`;
+    const fs = (pt) => `varying float vA,vS; uniform vec3 teinte; void main(){ ${pt ? 'float d=length(gl_PointCoord-.5); float a=vA*smoothstep(.5,.05,d);' : 'float a=vA*.75;'} vec3 c=mix(vec3(1.,.98,.95),teinte,.4*step(.5,fract(vS*7.))); gl_FragColor=vec4(c*a*1.25,a); }`;
     const mk = (pt) => new THREE.ShaderMaterial({ uniforms: this.stu, vertexShader: vs(pt), fragmentShader: fs(pt), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
     this.pts = new THREE.Points(geo, mk(true)); this.lines = new THREE.LineSegments(geo, mk(false));
     this.pts.frustumCulled = this.lines.frustumCulled = false; this.scene.add(this.pts, this.lines);
   }
 
-  buildTunnel() {
-    this.tu = { t: { value: 0 }, k: { value: 0 }, c: { value: new THREE.Color() }, off: { value: 0 } };
-    const geo = new THREE.CylinderGeometry(20, 20, 520, 64, 1, true); geo.rotateX(Math.PI / 2);
-    this.tunnel = new THREE.Mesh(geo, new THREE.ShaderMaterial({
-      uniforms: this.tu, side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      vertexShader: 'varying vec3 p; void main(){ p=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-      fragmentShader: `${NOISE} varying vec3 p; uniform float t,k,off; uniform vec3 c;
-void main(){ float a=atan(p.y,p.x)+ (p.z+off)*.004; float z=(p.z+off)*.012; float n=fbm(vec3(cos(a)*3.4,sin(a)*3.4,z),4), f=pow(fbm(vec3(cos(a)*13.,sin(a)*13.,z*.7),4),3.);
- float e=smoothstep(-255.,-120.,p.z)*smoothstep(255.,120.,p.z); float hu=smoothstep(.3,.7,vn(vec3(cos(a)*2.2,sin(a)*2.2,z*.5+4.))); vec3 cc=mix(c,vec3(.16,.26,.95),hu*.8); gl_FragColor=vec4(cc*(pow(n,4.)*1.1+f*3.4)*e*k,1.); }`,
-    }));
-    this.tunnel.frustumCulled = false; this.tunnel.visible = false; this.scene.add(this.tunnel);
-  }
-
   buildGates() {
-    const tour = (pts, n = 240) => { const g = new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), n); g.rotateX(Math.PI / 2); return g; };
-    const corps = tour([[30.2, -.5], [31.4, -.9], [32.2, -.6], [32.4, .2], [31.9, .8], [30.9, .9], [30.2, .5], [30.2, -.5]]), filet = new THREE.TorusGeometry(30.25, .09, 10, 260), filet2 = new THREE.TorusGeometry(33.6, .05, 8, 240), tick = new THREE.BoxGeometry(.11, 1, .16);
-    const ti = mat.titane(); ti.color.set('#4a4d55'); const or = mat.or(), sphere = new THREE.SphereGeometry(1, 110, 76); this.gates = []; this.planets = [];
+    const tour = (pts, n = 160) => { const g = new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), n); g.rotateX(Math.PI / 2); return g; };
+    const corps = tour([[30.2, -.5], [31.4, -.9], [32.2, -.6], [32.4, .2], [31.9, .8], [30.9, .9], [30.2, .5], [30.2, -.5]]), filet = new THREE.TorusGeometry(30.25, .09, 6, 200), filet2 = new THREE.TorusGeometry(33.6, .05, 6, 180), tick = new THREE.BoxGeometry(.11, 1, .16);
+    const ti = mat.titane(); ti.color.set('#2a2621'); ti.roughness = .72; ti.envMapIntensity = .35; const or = mat.or(), sphere = new THREE.SphereGeometry(1, 72, 48); this.gates = []; this.planets = [];
     for (let i = 0; i < N; i++) {
       const y = Y0 + i, g = new THREE.Group(), c = teinte(y); g.position.z = zOf(y) - 52;
-      const m = new THREE.MeshPhysicalMaterial({ color: new THREE.Color('#f2e9dc').lerp(c, .45), metalness: 1, roughness: .24, emissive: c, emissiveIntensity: .05, transparent: true });
+      const m = new THREE.MeshPhysicalMaterial({ color: new THREE.Color('#f2e9dc').lerp(c, .45), metalness: 1, roughness: .4, emissive: c, emissiveIntensity: .06, transparent: true });
       const l = new THREE.MeshBasicMaterial({ color: c.clone().multiplyScalar(1.5) });
       g.add(new THREE.Mesh(corps, ti), new THREE.Mesh(filet, l), new THREE.Mesh(filet2, or));
       const tk = new THREE.InstancedMesh(tick, or, 120), o = new THREE.Object3D();
       for (let k = 0; k < 120; k++) { const a = k / 120 * Math.PI * 2, h = k % 10 === 0 ? 2.8 : k % 5 === 0 ? 1.5 : .75; o.position.set(Math.cos(a) * (29.9 - h / 2), Math.sin(a) * (29.9 - h / 2), 0); o.rotation.z = a - Math.PI / 2; o.scale.set(k % 10 ? 1 : 1.5, h, 1); o.updateMatrix(); tk.setMatrixAt(k, o.matrix); } g.add(tk);
       const num = annee3d(y, 11.5, 1.1, .16, m, 1.12); num.position.set(0, 13.6, 0); g.add(num); g.userData = { tk, y, m, num, vis: 1 }; this.scene.add(g); this.gates.push(g);
 
-      const pal = y === 2026 ? { carte: 'earth_daymap', rim: '#7fb6ff', seed: 2 } : y === 2028 ? ASTRES[6] : y === 2039 ? ASTRES[0] : { ...ASTRES[(i * 4 + 1) % ASTRES.length], seed: i * 1.37 + 1 };
+      const pal = y === 2028 ? ASTRES[6] : y === 2039 ? ASTRES[0] : { ...ASTRES[(i * 4 + 1) % ASTRES.length], seed: i * 1.37 + 1 };
       const side = i % 2 ? 1 : -1, r = 22 + ((i * 37) % 23), p = new THREE.Mesh(sphere, planetMaterial(pal)); p.scale.setScalar(r);
       p.position.set(side * (r + 38 + ((i * 13) % 20)), -14 + ((i * 29) % 46), zOf(y) - 112 - ((i * 17) % 40)); p.rotation.z = .3 * side; p.userData.y = y; p.userData.r = r; p.userData.vis = 1; this.scene.add(p); this.planets.push(p); const ha = halo(1.16, pal.rim); p.add(ha);
       if (pal.anneau) { const rg = new THREE.RingGeometry(1.28, 2.25, 200, 1), u = rg.attributes.uv, q = rg.attributes.position; for (let k = 0; k < q.count; k++) u.setXY(k, (Math.hypot(q.getX(k), q.getY(k)) - 1.28) / .97, .5); const ring = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ map: texture('anneau'), transparent: true, side: THREE.DoubleSide, depthWrite: false, opacity: .9 * pal.anneau, color: pal.anneau < 1 ? '#8fb8c4' : '#d8c8ae' })); ring.rotation.x = 1.3; p.add(ring); }
@@ -106,20 +92,40 @@ void main(){ float a=atan(p.y,p.x)+ (p.z+off)*.004; float z=(p.z+off)*.012; floa
     const L = (pts) => new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), 120); this.socle = { corps: L([[0, 0], [1.72, 0], [1.9, -.05], [1.98, -.14], [1.98, -.24], [1.8, -.36], [1.2, -.46], [.5, -.62], [0, -.66]]), or: new THREE.TorusGeometry(1.82, .016, 10, 160), feu: new THREE.TorusGeometry(1.97, .012, 8, 160), m: mat.obsidienne(), mo: or }; this.socle.m.roughness = .34; this.socle.m.envMapIntensity = .4; this.socle.m.clearcoatRoughness = .22;
   }
 
+  // Toutes les œuvres d'une année tiennent dans l'image : l'écart et le recul s'adaptent à l'écran.
+  ecarts(n) {
+    const demi = Math.atan(Math.tan(FOV / 2 * Math.PI / 180) * Math.max(.6, (this.vw || 16) / (this.vh || 9))) - .1;
+    if (this.w.portrait) return { pas: .55, recul: 0 };
+    const pas = Math.min(n < 4 ? .42 : .36, Math.max(.265, 2 * (demi - .05) / Math.max(1, n - 1))), a = (n - 1) / 2 * pas; let recul = 0;
+    while (recul < 14 && Math.atan2(Math.sin(a) * ARC, Math.cos(a) * ARC + recul) > demi - .06) recul += .5;
+    return { pas, recul };
+  }
+
+  oeuvre(y, it, k, n, pas) {
+    const c = this.w.couleur(it.salle), o = build(it, c), a = (k - (n - 1) / 2) * pas;
+    o.root.position.set(Math.sin(a) * ARC, (k % 2 ? .75 : -.35) * (n > 2 ? 1 : .3) - .7, -Math.cos(a) * ARC); o.root.rotation.y = -a;
+    const S = this.socle, pied = new THREE.Group(); pied.position.y = -2.45; const co = new THREE.Mesh(S.corps, S.m); co.receiveShadow = true; const fo = new THREE.Mesh(S.or, S.mo); fo.rotation.x = Math.PI / 2; fo.position.y = -.015; const feu = new THREE.Mesh(S.feu, new THREE.MeshBasicMaterial({ color: new THREE.Color('#f0c078').multiplyScalar(1.2) })); feu.rotation.x = Math.PI / 2; feu.position.y = -.2; pied.add(co, fo, feu); o.root.add(pied); const cf = new THREE.Color('#f0c078');
+    const hit = new THREE.Mesh(new THREE.SphereGeometry(2.7, 12, 8), new THREE.MeshBasicMaterial({ visible: false })); hit.userData.id = it.id; o.root.add(hit);
+    return { it, ...o, a, hit, y0: o.root.position.y, feu, cf, hover: 0 };
+  }
+
   station(y) {
     if (this.stations.has(y)) return this.stations.get(y);
-    const items = this.w.items.filter((i) => i.annee === y), g = new THREE.Group(); g.position.z = zOf(y);
-    const n = items.length, step = this.w.portrait ? .55 : Math.min(n < 4 ? .42 : .36, 2.2 / Math.max(1, n - 1));
-    const list = items.map((it, k) => {
-      const c = this.w.couleur(it.salle), o = build(it, c), a = (k - (n - 1) / 2) * step;
-      o.root.position.set(Math.sin(a) * ARC, (k % 2 ? .75 : -.35) * (n > 2 ? 1 : .3) - .7, -Math.cos(a) * ARC); o.root.rotation.y = -a;
-      const S = this.socle, pied = new THREE.Group(); pied.position.y = -2.45; const co = new THREE.Mesh(S.corps, S.m); co.receiveShadow = true; const fo = new THREE.Mesh(S.or, S.mo); fo.rotation.x = Math.PI / 2; fo.position.y = -.015; const feu = new THREE.Mesh(S.feu, new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(1.2) })); feu.rotation.x = Math.PI / 2; feu.position.y = -.2; pied.add(co, fo, feu); o.root.add(pied); const cf = new THREE.Color(c);
-      const hit = new THREE.Mesh(new THREE.SphereGeometry(2.7, 12, 8), new THREE.MeshBasicMaterial({ visible: false })); hit.userData.id = it.id; o.root.add(hit);
-      g.add(o.root);
-      return { it, ...o, a, hit, y0: o.root.position.y, feu, cf, hover: 0 };
-    });
-    this.scene.add(g); const s = { g, list, y, max: (n - 1) / 2 * step }; this.stations.set(y, s); return s;
+    const items = this.w.items.filter((i) => i.annee === y), n = items.length, g = new THREE.Group(), { pas, recul } = this.ecarts(n); g.position.z = zOf(y);
+    const list = items.map((it, k) => this.oeuvre(y, it, k, n, pas)); list.forEach((o) => g.add(o.root));
+    this.scene.add(g); const s = { g, list, y, recul, max: (n - 1) / 2 * pas }; this.stations.set(y, s); return s;
   }
+
+  // Pendant le passage : une œuvre par image, programmes compris. Rien ne se fige à l'arrivée.
+  async preparer(y) {
+    if (this.stations.has(y)) return;
+    const items = this.w.items.filter((i) => i.annee === y), n = items.length, { pas, recul } = this.ecarts(n), g = new THREE.Group(), list = []; g.position.z = zOf(y);
+    const image = () => new Promise((ok) => { requestAnimationFrame(() => setTimeout(ok, 0)); setTimeout(ok, 120); });
+    for (let k = 0; k < n; k++) { await image(); if (this.stations.has(y)) return; const o = this.oeuvre(y, items[k], k, n, pas); g.add(o.root); list.push(o); }
+    await image(); await this.compiler(g);
+    if (this.stations.has(y)) return; this.scene.add(g); this.stations.set(y, { g, list, y, recul, max: (n - 1) / 2 * pas });
+  }
+  compiler(o) { const r = this.w.renderer, av = r.getRenderTarget(); r.setRenderTarget(this.w.cinema.a); const p = r.compileAsync(o, this.camera, this.scene); r.setRenderTarget(av); return Promise.race([p, new Promise((ok) => setTimeout(ok, 3000))]).catch(() => {}); }
 
   drop(y) {
     const s = this.stations.get(y); if (!s) return;
@@ -128,24 +134,20 @@ void main(){ float a=atan(p.y,p.x)+ (p.z+off)*.004; float z=(p.z+off)*.012; floa
   }
 
   clearExcept(y) { [...this.stations.keys()].forEach((k) => k !== y && this.drop(k)); }
-  get current() { return this.travel ? null : this.stations.get(this.year); }
+  get annee() { return THREE.MathUtils.clamp(Y0 - this.z / D, Y0, Y0 + N - 1); }
+  get current() { return this.stations.get(this.year); }
 
-  place(y) { this.station(y); this.clearExcept(y); this.z = zOf(y); this.year = y; this.yaw = this.tyaw = this.pitch = this.tpitch = 0; this.fk = 0; this.focus = null; this.travel = null; this.speed = 0; }
-
-  go(from, to, dur, lance = false) {
-    this.focus = null; this.station(to); this.tyaw = this.tpitch = 0;
-    return new Promise((done) => {
-      if (dur <= 0) { this.place(to); done(); return; }
-      const z0 = from === null ? this.z : zOf(from);
-      this.travel = { z0, z1: zOf(to), t: 0, dur, to, done, last: null, ease: lance ? (x) => 1 - (1 - x) ** 3.2 : ease }; this.z = z0;
-    });
-  }
+  place(y) { this.station(y); this.clearExcept(y); this.z = zOf(y); this.year = y; this.recul = this.stations.get(y).recul; this.yaw = this.tyaw = this.pitch = this.tpitch = 0; this.fk = 0; this.shift = 0; this.focus = null; this.elan = 0; }
 
   turnTo(id) { const o = this.current?.list.find((x) => x.it.id === id); if (o && !this.focus) { this.tyaw = -o.a; this.tpitch = 0; } return o; }
-  setFocus(id) { this.focus = id ? this.turnTo(id) ?? null : null; }
+  setFocus(id) { this.focus = id ? this.turnTo(id) ?? null : null; if (!id) { this.tyaw = 0; this.tpitch = 0; } }
   look(dx, dy) { if (this.focus) return; const m = (this.current?.max ?? 0) + .35; this.tyaw = THREE.MathUtils.clamp(this.tyaw + dx, -m, m); this.tpitch = THREE.MathUtils.clamp(this.tpitch + dy, -.4, .45); }
 
-  resize(w, h) { this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.stu.pr.value = this.w.renderer.getPixelRatio(); this.vw = w; this.vh = h; }
+  resize(w, h, pr = 1) {
+    this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.stu.pr.value = this.pr = pr; const change = this.vw !== w || this.vh !== h; this.vw = w; this.vh = h;
+    // L'écran a changé : on réarrange les œuvres déjà en place.
+    if (change) for (const s of this.stations.values()) { const n = s.list.length, { pas, recul } = this.ecarts(n); s.recul = recul; s.max = (n - 1) / 2 * pas; s.list.forEach((o, k) => { o.a = (k - (n - 1) / 2) * pas; o.root.position.x = Math.sin(o.a) * ARC; o.root.position.z = -Math.cos(o.a) * ARC; o.root.rotation.y = -o.a; }); }
+  }
   pick(ray) { const s = this.current; if (!s) return null; const h = ray.intersectObjects(s.list.map((o) => o.hit), false)[0]; return h?.object.userData.id ?? null; }
 
   project(o, w, h) {
@@ -153,23 +155,17 @@ void main(){ float a=atan(p.y,p.x)+ (p.z+off)*.004; float z=(p.z+off)*.012; floa
     return { x: (p.x + 1) / 2 * w, y: (1 - p.y) / 2 * h, vis: p.z < 1 && Math.abs(p.x) < 1.15, cote: Math.sign(o.a + this.yaw) };
   }
 
-  update(t, dt) {
-    const calm = this.w.calm; holoTime.value = t;
-    const k = 1 - Math.exp(-dt * 4.5), T = this.travel;
-    let warp = 0;
-    if (T) {
-      T.t = Math.min(1, T.t + dt / T.dur);
-      const z = T.z0 + (T.z1 - T.z0) * T.ease(T.t); this.speed = dt > 0 ? (z - this.z) / dt : 0; this.z = z;
-      const yy = Y0 - z / D, f = Math.round(yy); if (T.last !== null && f !== T.last && f >= Y0 && f < Y0 + N) this.onGate(f, Math.abs(f - T.to)); T.last = f; this.virtual = f;
-      warp = Math.min(1, Math.abs(this.speed) / 260);
-      if (T.t >= 1) { this.travel = null; this.year = T.to; this.speed = 0; this.clearExcept(T.to); T.done(); }
-    }
-    this.warp = (this.warp ?? 0) + (warp - (this.warp ?? 0)) * (1 - Math.exp(-dt * 7)); const W = calm ? 0 : this.warp;
-    const so = this.w.souris; this.mx += ((calm || this.focus ? 0 : so.x) - this.mx) * k * .6; this.my += ((calm || this.focus ? 0 : so.y) - this.my) * k * .6;
+  update(t0, dt) {
+    const t = t0 - this.decal, calm = this.w.calm; holoTime.value = t;
+    const k = 1 - Math.exp(-dt * 4.5);
+    // Le couloir reste droit devant : seule la main (glisser) le fait tourner.
+    this.mx += (0 - this.mx) * k; this.my += (0 - this.my) * k;
     this.yaw += (this.tyaw - this.yaw) * k; this.pitch += (this.tpitch - this.pitch) * k;
-    const c = this.camera, sway = calm ? 0 : 1;
-    c.position.set(this.mx * 1.1 + Math.sin(t * .21) * .35 * sway + (Math.sin(t * 41) * .12) * W, this.my * .5 + Math.sin(t * .27) * .25 * sway + Math.cos(t * 37) * .12 * W, this.z);
-    c.rotation.set(this.pitch + this.my * .012, this.yaw - this.mx * .035, Math.sin(t * .5) * .05 * W, 'YXZ');
+    const c = this.camera;
+    this.recul = (this.recul ?? 0) + ((this.stations.get(this.year)?.recul ?? 0) - (this.recul ?? 0)) * (1 - Math.exp(-dt * 3));
+    // Départ : on avance droit devant, entre les œuvres.
+    c.position.set(0, 0, this.z + this.recul - this.elan * 7);
+    c.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
     this.fk += ((this.focus ? 1 : 0) - this.fk) * (1 - Math.exp(-dt * 3.6));
     if (this.focus) this.focusPos.copy(this.focus.root.getWorldPosition(this._focusP)), (this.focusA = this.focus.a);
     if (this.fk > .001) {
@@ -180,20 +176,22 @@ void main(){ float a=atan(p.y,p.x)+ (p.z+off)*.004; float z=(p.z+off)*.012; floa
       c.rotation.set(THREE.MathUtils.lerp(this.pitch, -.03, e), THREE.MathUtils.lerp(this.yaw, -a, e), 0, 'YXZ');
     }
     const ts = this.focus ? 1 : 0; this.shift += (ts - this.shift) * k;
-    c.fov = FOV + (this.w.portrait ? 14 : 0) + W * 34;
-    const s = this.shift; if (s > .002) { this.w.portrait ? c.setViewOffset(this.vw, this.vh, 0, this.vh * .24 * s, this.vw, this.vh) : c.setViewOffset(this.vw, this.vh, Math.min(290, this.vw * .22) * s, 0, this.vw, this.vh); } else c.clearViewOffset();
+    c.fov = FOV + (this.w.portrait ? 14 : 0);
+    // La scène remonte un peu pour laisser la place à la roue ; avec un cartel, elle se décale.
+    const s = this.shift, M = this.w.marges, haut = Math.max(this.vh * .06, (M.bas - M.haut) / 2) * (1 - s);
+    c.setViewOffset(this.vw, this.vh, this.w.portrait ? 0 : Math.min(290, this.vw * (this.vh < 520 ? .27 : .22)) * s, haut + (this.w.portrait ? this.vh * .24 * s : 0), this.vw, this.vh);
     c.updateProjectionMatrix();
 
     const yy = THREE.MathUtils.clamp(Y0 - this.z / D, Y0, Y0 + N - 1), ep = epoque(yy), col = teinte(yy).lerp(BLANC, .25);
-    this.sky.position.set(c.position.x, c.position.y, c.position.z); this.sky.rotation.y = .9 + yy * .13; this.su.a.value = texture(`neb${ep.i}`); this.su.b.value = texture(`neb${ep.j}`); this.su.m.value = ep.f; this.su.warp.value = W; this.su.sombre.value = this.fk; this.w.eclairer(this.scene, ep.f > .5 ? ep.j : ep.i);
-    this.pu.t.value = t; this.pu.cz.value = this.z; this.pu.c.value.copy(col).lerp(BLANC, .4); this.pu.o.value = calm ? 0 : 1 - W; this.pu.pr.value = this.w.renderer.getPixelRatio(); this.dust.visible = !calm;
-    const atStation = !this.travel && this.year !== null;
+    this.sky.position.set(c.position.x, c.position.y, c.position.z); this.sky.rotation.y = .9 + yy * .13; this.su.a.value = texture(`neb${ep.i}`); this.su.b.value = texture(`neb${ep.j}`); this.su.m.value = ep.f;  this.su.sombre.value = this.fk;
+    this.pu.t.value = t; this.pu.cz.value = this.z; this.pu.c.value.copy(col).lerp(BLANC, .4); this.pu.o.value = calm ? 0 : 1; this.pu.pr.value = this.pr ?? 1; this.dust.visible = !calm;
+    const atStation = this.year !== null;
     // À l'arrêt, on garde l'œuvre nette et on repousse les autres années dans le flou.
-    this.dof = (atStation ? .52 : .25 * (1 - W)) + this.fk * .3;
-    this.mise = atStation ? ARC : THREE.MathUtils.lerp(ARC, c.position.distanceTo(this.focusPos), this.fk);
-    this.stu.cz.value = this.z; this.stu.len.value = THREE.MathUtils.clamp(this.speed * .07, -90, 90) * (calm ? 0 : 1); this.stu.teinte.value.copy(col);
-    this.lines.visible = W > .02;
-    this.tunnel.visible = W > .02; this.tunnel.position.z = this.z; this.tu.k.value = W * .55; this.tu.t.value = t; this.tu.off.value = this.z; this.tu.c.value.copy(col);
+    this.net += (this.tnet - this.net) * (1 - Math.exp(-dt * (this.tnet < this.net ? 7 : 2.6))); this.dof = .2 * this.net * (1 - this.fk * .5);
+    this.mise = THREE.MathUtils.lerp(ARC + (atStation ? this.recul : 0), c.position.distanceTo(this.focusPos), this.fk);
+    this.stu.cz.value = this.z; this.stu.len.value = 0; this.stu.teinte.value.copy(col);
+    this.lines.visible = false;
+    
     this.key.position.set(-12, 9, this.z + 10); this.key.target.position.set(0, 0, this.z - 14); this.rim.position.set(14, 4, this.z - 34); this.rim.target.position.set(0, 0, this.z - 14);
     for (const g of this.gates) {
       const dedans = g.position.z < this.z + 40 && g.position.z > this.z - 720;
@@ -212,6 +210,7 @@ void main(){ float a=atan(p.y,p.x)+ (p.z+off)*.004; float z=(p.z+off)*.012; floa
       p.userData.vis += (cible - p.userData.vis) * (1 - Math.exp(-dt * 5));
       p.visible = p.userData.vis > .03;
       if (p.visible) {
+        p.material.uniforms.map.value?.userData.cuire?.();
         p.scale.setScalar(p.userData.r * p.userData.vis);
         if (!calm) { p.rotation.y = t * .02; p.material.uniforms.t.value = t; }
       }

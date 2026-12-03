@@ -12,38 +12,32 @@
 <a class="saut" href="#plan" id="saut">Aller au plan du musée (version texte)</a>
 <canvas id="scene" aria-hidden="true"></canvas>
 <div id="brume" aria-hidden="true"></div>
-<div id="eclair" aria-hidden="true"></div>
 <div id="voile" aria-hidden="true"></div>
 
 <header id="barre">
-  <h1 class="marque">Musée des réussites de l’Humanité</h1>
+  <h1 class="marque">Musée des réussites <span>de l’Humanité</span></h1>
   <nav aria-label="Outils">
-    <button type="button" class="f" id="b-son" aria-pressed="false"><i data-forme="diapason" aria-hidden="true"></i><span>Son</span></button>
-    <button type="button" class="f" id="b-plan" aria-expanded="false" aria-controls="plan"><i data-forme="boussole" aria-hidden="true"></i><span>Plan du musée</span></button>
+    <button type="button" class="f" id="retour"><i data-forme="orbite" aria-hidden="true"></i><span>Accueil</span></button>
+    <button type="button" class="f" id="b-temps" aria-haspopup="dialog" aria-label="Toutes les années"><i data-forme="globe" aria-hidden="true"></i><span>Années</span></button>
+    <button type="button" class="f" id="b-aide" aria-haspopup="dialog"><i data-forme="aide" aria-hidden="true"></i><span>Aide</span></button>
+    <button type="button" class="f" id="b-son" aria-pressed="true"><i data-forme="diapason" aria-hidden="true"></i><span>Son</span></button>
     <button type="button" class="f" id="b-reglages"><i data-forme="acces" aria-hidden="true"></i><span>Accessibilité</span></button>
+    <button type="button" class="f" id="b-plan" aria-expanded="false" aria-controls="plan"><i data-forme="boussole" aria-hidden="true"></i><span>Plan</span></button>
   </nav>
 </header>
 
 <main id="main">
-  <section id="seuil" aria-labelledby="titre">
-    <h1 id="titre" tabindex="-1"><span>Musée des réussites</span> <span>de l’Humanité</span></h1>
-    <p class="chapo">Vous revenez de 2046. Vos souvenirs du futur s’effacent déjà. Choisissez une année avant qu’ils ne disparaissent.</p>
-    <div class="actions">
-      <button type="button" class="f grand" id="entrer-son"><i data-forme="gyro" aria-hidden="true"></i><span>Entrer avec le son</span></button>
-      <button type="button" class="lien" id="entrer-muet">Entrer sans le son</button>
-    </div>
-  </section>
+  <div id="seuil" aria-hidden="true"><p class="seuil-dates">2006 <i></i> 2046</p><p class="seuil-geste">Cliquez pour entrer</p></div>
 
   <section id="chrono" hidden aria-labelledby="chrono-t">
-    <h2 id="chrono-t" class="vh">Chronographe : choisissez une année</h2>
+    <h2 id="chrono-t" class="vh">Grande roue : choisissez une année</h2>
     <div class="cadran">
-      <input class="vh" type="range" id="annee" min="2006" max="2046" step="1" value="2026" aria-label="Année à visiter">
-      <p class="geste" id="geste" aria-hidden="true"><span><b>Glissez</b> la roue</span><span><b>Molette</b> ou <kbd>←</kbd><kbd>→</kbd></span><span><b>Cliquez</b> une année</span></p>
-      <p class="lecture" aria-hidden="true"><span id="lecture-txt"></span></p>
       <div class="rang">
-        <button type="button" class="f fleche" id="moins" aria-label="Année précédente"><i data-forme="gauche" aria-hidden="true"></i></button>
-        <button type="button" class="f moyen" id="partir"><i data-forme="gyro" aria-hidden="true"></i><span id="partir-txt">Partir en 2026</span></button>
-        <button type="button" class="f fleche" id="plus" aria-label="Année suivante"><i data-forme="droite" aria-hidden="true"></i></button>
+        <div class="choix">
+          <input class="vh" type="range" id="annee" min="2006" max="2046" step="1" value="2026" aria-label="Année à visiter. Entrée pour y aller">
+          <p class="lecture" aria-hidden="true"><span id="lecture-txt"></span></p>
+          <button type="button" class="aller clavier" id="partir">Entrer en 2026</button>
+        </div>
       </div>
     </div>
   </section>
@@ -52,36 +46,56 @@
     <div class="entete">
       <h2 id="station-t" tabindex="-1"></h2>
       <p id="station-s"></p>
-      <p id="station-a" class="aide">Glissez la scène · glissez la frise ou utilisez la molette pour changer d’année</p>
+      <p id="station-a" class="aide">Touchez une œuvre pour l’ouvrir</p>
+      <p id="sauves"></p>
     </div>
     <ul id="oeuvres" aria-label="Œuvres exposées cette année"></ul>
+    <div id="pages" hidden><button type="button" class="f fleche" data-p="-1" aria-label="Œuvre précédente"><i data-forme="gauche" aria-hidden="true"></i></button><p aria-live="polite"></p><button type="button" class="f fleche" data-p="1" aria-label="Œuvre suivante"><i data-forme="droite" aria-hidden="true"></i></button></div>
   </section>
+
 </main>
 
 <aside id="cartel" hidden aria-labelledby="cartel-t"></aside>
 
 <footer id="pied" hidden>
   <div id="visite" hidden></div>
+  <button type="button" class="aller clavier" id="f-partir" hidden>Aller en 2026</button>
   <div class="frise">
-    <button type="button" class="f fleche" id="f-moins" aria-label="Année précédente"><i data-forme="gauche" aria-hidden="true"></i></button>
-    <div class="regle" id="roue" title="Glissez ou faites défiler pour changer d’année">
-      <i data-forme="regle" aria-hidden="true"></i>
-      <input type="range" id="frise" min="2006" max="2046" step="1" value="2026" aria-label="Frise des années : glissez ou utilisez la molette">
-      <p class="bornes" aria-hidden="true"><span>2006</span><output id="roue-annee">2026</output><span>2046</span></p>
+    <div class="roue" id="roue">
+      <input class="vh" type="range" id="frise" min="2006" max="2046" step="1" value="2026" aria-label="Roue des années. Flèches pour choisir, Entrée pour y aller">
     </div>
-    <button type="button" class="f fleche" id="f-plus" aria-label="Année suivante"><i data-forme="droite" aria-hidden="true"></i></button>
-  </div>
-  <div class="bas">
-    <button type="button" class="f ligne" id="retour"><i data-forme="orbite" aria-hidden="true"></i><span>Retour au chronographe</span></button>
-    <p id="sauves"></p>
   </div>
 </footer>
+
+<p id="passer" hidden><b></b><span>Cliquez ou <kbd>Échap</kbd> pour passer</span></p>
+
+<section id="temps" hidden aria-labelledby="temps-t" role="dialog" aria-modal="true" data-clip></section>
 
 <section id="plan" hidden aria-labelledby="plan-t" data-clip></section>
 
 <dialog id="reglages" aria-labelledby="reglages-t" data-clip></dialog>
-<canvas id="formes" popover="manual" aria-hidden="true"></canvas>
+<dialog id="aide" aria-labelledby="aide-t" data-clip></dialog>
+<p id="intro" aria-hidden="true" hidden></p>
 <div id="annonce" class="vh" aria-live="polite"></div>
+
+<!-- Le guide : présent en permanence, on lui parle ou on lui écrit -->
+<section id="guide" aria-label="Guide du musée" data-mode="repos" data-ouvert="0" data-enr="0">
+  <div id="g-panneau" hidden>
+    <div class="g-tete"><h2 class="vh">Guide du musée</h2><button type="button" id="g-fermer">Fermer</button></div>
+    <div id="g-fil" role="log" aria-live="polite" aria-label="Conversation avec le guide" tabindex="0"></div>
+  </div>
+  <p id="g-bulle" role="status" hidden></p>
+  <div class="g-barre">
+    <button type="button" id="g-micro" aria-pressed="false"><span class="g-corpsrond"><i class="g-anneau" aria-hidden="true"></i><canvas id="ai-blob" aria-hidden="true"></canvas></span><span id="g-legende" aria-hidden="true">Parlez-moi</span></button>
+    <div class="g-corps">
+      <p id="g-etat" role="status"></p>
+      <form id="g-form" autocomplete="off"><input id="g-champ" type="text" maxlength="300" enterkeyhint="send" placeholder="Écrire une question" aria-label="Écrire au guide"><button type="submit" id="g-envoyer" hidden>Envoyer</button></form>
+      <div class="g-rec"><span id="g-temps">0:00</span><canvas id="g-onde" aria-hidden="true"></canvas><button type="button" id="g-jeter">Annuler</button></div>
+    </div>
+  </div>
+  <button type="button" id="g-ecrire">ou écrire</button>
+</section>
+
 <script type="module" src="/src/main.js"></script>
 </body>
 </html>

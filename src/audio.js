@@ -60,7 +60,7 @@ export class Score {
   }
 }
 
-export function impulse(ctx, sec = 7) {
+export function impulse(ctx, sec = 2.8) {
   const n = Math.floor(ctx.sampleRate * sec), buf = ctx.createBuffer(2, n, ctx.sampleRate);
   for (let c = 0; c < 2; c++) {
     const d = buf.getChannelData(c); let lp = 0;
@@ -82,7 +82,7 @@ export class Sound {
     if (this.ctx) { this.apply(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
-    const ctx = (this.ctx = new AC({ latencyHint: 'interactive' }));
+    const ctx = (this.ctx = new AC({ latencyHint: 'balanced' }));
     this.master = ctx.createGain(); this.master.gain.value = 0;
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -14; comp.ratio.value = 4;
@@ -195,6 +195,9 @@ export class Sound {
     [1, 2.01, 2.98].forEach((m, i) => this.ping(587.33 * 2 ** (step / 12) * m, .06 / (i + 1), 1.3 - i * .3, t));
   }
 
+  // Début et fin d'enregistrement : deux notes courtes, montantes puis descendantes.
+  micro(on) { if (!this.on) return; const t = this.ctx.currentTime; (on ? [660, 990] : [880, 590]).forEach((f, i) => this.ping(f, .06, .16, t + i * .07)); }
+
   hover() { if (this.on) this.ping(1174.7, .018, .25, this.ctx.currentTime + .005); }
 
   open() {
@@ -211,7 +214,8 @@ export class Sound {
 
   no() { if (this.on) { const t = this.ctx.currentTime; this.ping(146.8, .12, .4, t, 'triangle'); this.ping(138.6, .1, .5, t + .1, 'triangle'); } }
 
-  warp(dur) {
+  // sens : -1 le souffle part à gauche, 1 à droite, 0 au centre.
+  warp(dur, sens = 0) {
     if (!this.on) return;
     const { ctx } = this, t = ctx.currentTime, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     s.buffer = this.noise; s.loop = true; f.type = 'bandpass'; f.Q.value = .9;
@@ -221,7 +225,9 @@ export class Sound {
     g.gain.setValueAtTime(.0001, t);
     g.gain.exponentialRampToValueAtTime(.34, t + dur * .55);
     g.gain.exponentialRampToValueAtTime(.0001, t + dur + .3);
-    s.connect(f); f.connect(g); g.connect(this.fx); s.start(t); s.stop(t + dur + .4);
+    const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain();
+    if (pan.pan) { pan.pan.setValueAtTime(0, t); pan.pan.linearRampToValueAtTime(sens * .75, t + dur * .4); pan.pan.linearRampToValueAtTime(0, t + dur); }
+    s.connect(f); f.connect(g); g.connect(pan); pan.connect(this.fx); s.start(t); s.stop(t + dur + .4);
 
     const o = ctx.createOscillator(), og = ctx.createGain();
     o.frequency.setValueAtTime(36, t); o.frequency.exponentialRampToValueAtTime(82, t + dur * .6);
@@ -241,78 +247,3 @@ export class Sound {
     [587.33, 880].forEach((f, i) => this.ping(f, .025, 2.6, t + .1 + i * .12));
   }
 }
-
-// Guide vocal (lecture à voix haute par le navigateur).
-// Les voix arrivent souvent APRÈS le chargement de la page : on attend « voiceschanged »,
-// puis on choisit une voix française masculine et on découpe le texte (Chrome coupe les
-// longues lectures au bout d'un quart de minute).
-export const voice = {
-  dispo: 'speechSynthesis' in window,
-  _voix: null, _token: 0, _timer: null,
-  _voixDispo() { try { return speechSynthesis.getVoices() || []; } catch { return []; } },
-  _choisir() {
-    const vs = this._voixDispo(); if (!vs.length) return null;
-    const fr = vs.filter((v) => /^fr/i.test(v.lang || ''));
-    // Voix masculine : noms connus sur Windows, macOS, iOS, Android et Linux.
-    const homme = /(thomas|daniel|paul|henri|alain|jacques|pierre|yves|jean|guy|bernard|marc|luc|rémy|remy|male|homme)/i;
-    const femme = /(amelie|amélie|audrey|aurelie|aurélie|marie|julie|chantal|virginie|female|femme|google français|google francais)/i;
-    return fr.find((v) => homme.test(v.name)) || fr.find((v) => !femme.test(v.name)) || fr[0] || null;
-  },
-  _attendreVoix(ms = 1500) {
-    if (!this.dispo) return Promise.resolve(null);
-    if (this._voixDispo().length) { this._voix = this._choisir(); return Promise.resolve(this._voix); }
-    return new Promise((ok) => {
-      let fini = false, timer = 0;
-      const done = () => {
-        if (fini) return; fini = true; try { speechSynthesis.onvoiceschanged = null; } catch { /* rien */ }
-        clearTimeout(timer); this._voix = this._choisir(); ok(this._voix);
-      };
-      try { speechSynthesis.onvoiceschanged = done; } catch { /* rien */ }
-      timer = setTimeout(done, ms);
-      try { speechSynthesis.getVoices(); } catch { /* rien */ }
-    });
-  },
-  preparer() { this._attendreVoix(2200).catch(() => {}); },
-  _decouper(texte = '') {
-    const phrases = String(texte).replace(/\s+/g, ' ').match(/[^.!?…]+[.!?…]*/g) || [String(texte)];
-    const out = []; let buf = '';
-    for (const p of phrases) {
-      const s = p.trim(); if (!s) continue;
-      if ((buf ? buf.length + 1 : 0) + s.length > 170) { if (buf) out.push(buf); buf = s; }
-      else buf = buf ? `${buf} ${s}` : s;
-    }
-    if (buf) out.push(buf);
-    return out.filter(Boolean);
-  },
-  async lire(texte, sound, fin) {
-    if (!this.dispo) { fin?.(); return; }
-    const token = ++this._token;
-    try { speechSynthesis.cancel(); } catch { /* rien */ }
-    clearInterval(this._timer);
-    const voix = this._voix || (await this._attendreVoix(1600));
-    if (token !== this._token) return;
-    const parts = this._decouper(texte); if (!parts.length) { fin?.(); return; }
-    sound.setDuck(.26);
-    let i = 0;
-    const fini = () => { if (token !== this._token) return; clearInterval(this._timer); this._timer = null; sound.setDuck(1); fin?.(); };
-    const suivant = () => {
-      if (token !== this._token) return;
-      if (i >= parts.length) return fini();
-      const u = new SpeechSynthesisUtterance(parts[i++]);
-      const masculin = /(thomas|daniel|paul|henri|alain|jacques|pierre|yves|jean|guy|bernard|marc|luc|rémy|remy|male|homme)/i.test(voix?.name || '');
-      u.lang = 'fr-FR'; u.rate = .92; u.pitch = masculin ? .82 : .74; u.volume = 1;
-      if (voix) u.voice = voix;
-      u.onend = suivant;
-      u.onerror = (e) => { if (e.error === 'interrupted' || e.error === 'canceled') return; suivant(); };
-      try { speechSynthesis.speak(u); } catch { suivant(); }
-    };
-    // Chrome suspend la synthèse après quelques secondes : on la relance en douceur.
-    this._timer = setInterval(() => { try { if (speechSynthesis.paused) speechSynthesis.resume(); } catch { /* rien */ } }, 4000);
-    suivant();
-  },
-  stop(sound) {
-    this._token++; clearInterval(this._timer); this._timer = null;
-    try { speechSynthesis.cancel(); } catch { /* rien */ }
-    sound.setDuck(1);
-  },
-};

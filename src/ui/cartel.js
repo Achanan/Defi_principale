@@ -1,9 +1,14 @@
 import { data, salle, couleur, souvenirs, reglages, esc, $ } from '../etat.js';
-import { voice } from '../audio.js';
+import { voix } from '../voix.js';
 
 const el = $('#cartel');
 const wiki = new Map();
 let courant = null, minuterie = null, app = null;
+
+// Un logo au fond transparent a besoin d'un fond clair ; une vraie photo, non.
+function transparente(img) {
+  try { const c = document.createElement('canvas'), n = 24; c.width = c.height = n; const g = c.getContext('2d'); g.drawImage(img, 0, 0, n, n); const d = g.getImageData(0, 0, n, n).data; let v = 0; for (let i = 3; i < d.length; i += 4) if (d[i] < 128) v++; return v > n * n * .04; } catch { return /\.svg/i.test(img.src); }
+}
 
 export const cartel = {
   init(a) { app = a; },
@@ -18,13 +23,13 @@ export const cartel = {
     $('.fermer', el).onclick = () => app.fermerCartel();
     el.querySelectorAll('[data-pas]').forEach((b) => { b.onclick = () => app.etape(+b.dataset.pas); });
     const b = $('#ecouter', el);
-    if (b) { let lit = false; const dire = (x) => { b.setAttribute('aria-pressed', x); $('span', b).textContent = x ? 'Arrêter' : 'Écouter'; }; b.onclick = () => { lit = !lit; dire(lit); lit ? voice.lire(this.texte(it), app.sound, () => { lit = false; dire(false); }) : voice.stop(app.sound); }; }
+    if (b) { let lit = false; const dire = (x) => { b.setAttribute('aria-pressed', x); $('span', b).textContent = x ? 'Arrêter' : 'Écouter'; }; b.onclick = () => { lit = !lit; dire(lit); lit ? voix.lire(this.texte(it), app.sound, () => { lit = false; dire(false); }) : voix.stop(app.sound, 'cartel'); }; }
     if (futur) this.vivre(it); else this.image(it);
     $('#cartel-t', el).focus({ preventScroll: true });
     clearInterval(minuterie); if (futur) { minuterie = setInterval(() => this.vivre(it), 500); }
   },
 
-  fermer() { if (!courant) return; courant = null; clearInterval(minuterie); voice.stop(app.sound); el.hidden = true; document.body.dataset.cartel = 0; },
+  fermer() { if (!courant) return; courant = null; clearInterval(minuterie); voix.stop(app.sound, 'cartel'); el.hidden = true; document.body.dataset.cartel = 0; },
 
   texte(it) {
     return it.statut === 'anticipation'
@@ -32,31 +37,29 @@ export const cartel = {
       : `${it.annee}. ${it.titre}. ${it.resume} Pourquoi c’est important : ${it.impact} Le saviez-vous ? ${it.anecdote}`;
   },
 
-  rail: (lien = '') => `<div class="rail"><button type="button" class="f fermer"><i data-forme="croix" aria-hidden="true"></i><span>Fermer</span></button>${voice.dispo ? '<button type="button" class="f" id="ecouter" aria-pressed="false"><i data-forme="lecture" aria-hidden="true"></i><span>Écouter</span></button>' : ''}${lien ? `<a class="f" href="${lien}" target="_blank" rel="noopener"><i data-forme="globe" aria-hidden="true"></i><span>Wikipédia<span class="vh"> (nouvelle fenêtre)</span></span></a>` : ''}</div>`,
+  actions: (lien = '') => `<div class="actions">${voix.dispo ? '<button type="button" class="f ligne" id="ecouter" aria-pressed="false"><i data-forme="lecture" aria-hidden="true"></i><span>Écouter</span></button>' : ''}${lien ? `<a class="f ligne" href="${lien}" target="_blank" rel="noopener"><i data-forme="globe" aria-hidden="true"></i><span>Wikipédia<span class="vh"> (nouvelle fenêtre)</span></span></a>` : ''}<button type="button" class="f ligne fermer"><i data-forme="croix" aria-hidden="true"></i><span>Fermer</span></button></div>`,
   pas: () => (app.visite ? `<div class="pas">${app.visite.i ? '<button type="button" class="f fleche" data-pas="-1" aria-label="Étape précédente"><i data-forme="gauche" aria-hidden="true"></i></button>' : ''}<span>Étape ${app.visite.i + 1} sur ${app.visite.n}</span>${app.visite.i < app.visite.n - 1 ? '<button type="button" class="f fleche" data-pas="1" aria-label="Étape suivante"><i data-forme="droite" aria-hidden="true"></i></button>' : ''}</div>` : ''),
 
   htmlReel(it, s) {
-    return `${this.rail(it.wikipedia ? `https://fr.wikipedia.org/wiki/${encodeURIComponent(it.wikipedia.replace(/ /g, '_'))}` : '')}<div class="corps" data-clip tabindex="0" role="group" aria-label="Contenu du cartel">
-      <p class="salle">${esc(s.nom)}</p>
-      <h2 id="cartel-t" tabindex="-1">${esc(it.titre)}</h2>
-      <p class="qui">${it.annee}. ${esc(it.qui)}. ${esc(it.ou)}</p>
-      <figure hidden></figure>
+    return `<div class="corps" data-clip tabindex="0" role="group" aria-label="Contenu de la fiche">
+      <figure></figure>
+      <div class="texte"><h2 id="cartel-t" tabindex="-1">${esc(it.titre)}</h2>
+      <p class="meta">${it.annee}. ${esc(it.qui)}. ${esc(it.ou)}.</p>
       <p class="recit">${esc(it.resume)}</p>
       <h3>Pourquoi c’est important</h3><p>${esc(it.impact)}</p>
-      <h3>Le saviez-vous ?</h3><p>${esc(it.anecdote)}</p>${this.pas()}</div>`;
+      <h3>Le saviez-vous ?</h3><p>${esc(it.anecdote)}</p><p class="credit">${esc(s.nom)}<span></span></p>${this.pas()}</div></div>${this.actions(it.wikipedia ? `https://fr.wikipedia.org/wiki/${encodeURIComponent(it.wikipedia.replace(/ /g, '_'))}` : '')}`;
   },
 
   htmlFutur(it) {
     const sauve = souvenirs.estSauve(it.id), lie = salle(it.salle_liee);
-    return `${this.rail()}<div class="corps" data-clip tabindex="0" role="group" aria-label="Contenu du cartel">
-      <p class="salle">${lie ? `Galerie 2046, liée à la ${esc(lie.nom)}` : 'Galerie 2046'}</p>
-      <p class="badge">Anticipation : ceci est une fiction</p>
+    return `<div class="corps" data-clip tabindex="0" role="group" aria-label="Contenu de la fiche"><div class="texte">
+      <p class="badge">Fiction, imaginée pour ${it.annee}</p>
       <h2 id="cartel-t" tabindex="-1">${esc(it.titre)}</h2>
-      <p class="qui">${it.annee}</p>
+      <p class="meta">${lie ? `Galerie 2046, liée à la ${esc(lie.nom)}.` : 'Galerie 2046.'}</p>
       <div class="jauge" aria-hidden="true"><i></i></div><p class="net" id="net-txt"></p>
       <p class="recit">${esc(it.resume)}</p>
       ${it.id === 'f2038' ? '<p style="margin-top:14px">Avant le débordement :</p><p class="rebours" id="rebours"></p>' : ''}
-      <div id="racine">${sauve ? this.racine(it) : this.quiz(it)}</div>${this.pas()}</div>`;
+      <div id="racine">${sauve ? this.racine(it) : this.quiz(it)}</div>${this.pas()}</div></div>${this.actions()}`;
   },
 
   racine: (it) => `<h3>Racine réelle (2026)</h3><p>${esc(it.racine_reelle)}</p><h3>Anecdote</h3><p>${esc(it.anecdote)}</p>`,
@@ -95,10 +98,12 @@ export const cartel = {
       }
       const w = wiki.get(it.wikipedia), f = $('figure', el);
       if (courant !== it || !f || !w?.thumbnail?.source) return;
-      const img = new Image(); img.alt = `Illustration de l'article Wikipédia « ${w.title} »`;
-      img.onload = () => { if (courant === it) f.hidden = false; };
-      img.src = w.thumbnail.source;
-      f.innerHTML = '<figcaption>Image : Wikipédia / Wikimedia Commons</figcaption>'; f.prepend(img);
+      // La photo reste dans la fiche : large, elle remplit le haut ; haute ou sur fond transparent, elle est montrée entière.
+      const v = w.thumbnail, o = w.originalimage, img = new Image(), petite = v.source, l = o?.width ?? v.width, src = /\.svg/i.test(petite) ? petite : l > 960 ? petite.replace(/\/\d+px-/, '/960px-') : o?.source ?? petite;
+      img.alt = `Illustration de l'article Wikipédia « ${w.title} »`; img.decoding = 'async'; img.crossOrigin = 'anonymous';
+      img.onerror = () => { if (img.src !== petite) img.src = petite; };
+      img.onload = () => { if (courant !== it) return; const q = img.naturalWidth / img.naturalHeight; f.className = transparente(img) ? 'entiere claire' : q < .6 || q > 2.6 ? 'entiere' : ''; f.classList.add('vue'); const c = $('.credit span', el); if (c) c.textContent = '. Image : Wikipédia, Wikimedia Commons.'; };
+      f.replaceChildren(img); img.src = src;
     } catch { /* hors ligne : le cartel reste lisible sans image */ }
   },
 };

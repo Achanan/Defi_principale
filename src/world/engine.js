@@ -1,113 +1,141 @@
 import * as THREE from 'three';
 import { DialScene } from './dial.js';
 import { Corridor } from './corridor.js';
+import { Tunnel } from './tunnel.js';
 import { Cinema } from './cinema.js';
-import { environnement, reglerMatieres, texture } from './matieres.js';
+import { environnement, pret, reglerMatieres, texture } from './matieres.js';
+import { aCuire, cuisine } from './models.js';
 
+const CARTES = ['mars', 'jupiter', 'saturn', 'venus_atmosphere', 'moon', 'mercury'];
+
+// Quatre paliers de détail. La résolution, elle, varie en continu (voir « adapt »).
 const Q = [
-  { pr: 1.5, hole: .8, steps: 120, bloom: true, msaa: 4, dof: true, taps: 32, ombres: true, riche: true, trans: .6 },
-  { pr: 1.1, hole: .6, steps: 90, bloom: true, msaa: 2, dof: true, taps: 22, ombres: true, riche: true, trans: .45 },
-  { pr: .85, hole: .5, steps: 70, bloom: true, msaa: 0, dof: true, taps: 14, ombres: false, riche: true, trans: .3 },
-  { pr: .65, hole: .4, steps: 54, bloom: false, msaa: 0, dof: false, taps: 8, ombres: false, riche: false, trans: .25 },
+  { msaa: 4, dof: true, taps: 28, ombres: true, riche: true, trans: .6, toile: 4.2e6, dpr: 2 },
+  { msaa: 4, dof: true, taps: 18, ombres: true, riche: true, trans: .45, toile: 2.9e6, dpr: 2 },
+  { msaa: 2, dof: true, taps: 12, ombres: true, riche: true, trans: .3, toile: 2.2e6, dpr: 2 },
+  { msaa: 2, dof: true, taps: 8, ombres: false, riche: false, trans: .25, toile: 1.3e6, dpr: 1.5 },
 ];
-const MAX_PIXELS = 2.6e6;
+const CLE = 'musee-image-3', memoire = () => { try { return JSON.parse(localStorage.getItem(CLE)) ?? {}; } catch { return {}; } };
 
-// La qualité de départ suit la machine : on garde de la marge pour les moments chargés
-// (plongée, arrivée) et l'adaptation peut monter ou descendre ensuite.
-function qualiteAuto() {
-  const petit = matchMedia('(max-width: 760px)').matches, tactile = matchMedia('(pointer: coarse)').matches;
-  const coeurs = navigator.hardwareConcurrency || 4, memoire = navigator.deviceMemory || 4;
-  if (petit || tactile) return coeurs >= 8 && memoire >= 6 ? 1 : 2;
-  if (coeurs <= 4 || memoire <= 4) return 2;
-  return 1;
+// Départ : selon la carte graphique. L'image monte ou descend ensuite pour tenir 60 images par seconde.
+function qualiteAuto(r) {
+  const gl = r.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'), nom = String(x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+  const petit = matchMedia('(max-width: 760px)').matches || matchMedia('(pointer: coarse)').matches;
+  if (/swiftshader|llvmpipe|software/i.test(nom)) return [3, .5];
+  if (petit) return [2, .75];
+  if (/nvidia|geforce|rtx|radeon rx|radeon pro|apple m/i.test(nom)) return [1, .9];
+  return [2, .76];
 }
 
 // Une époque, une lumière : teinte d'interface, ombres, hautes lumières, traînée.
-export const EPOQUES = [
-  { y: 2006, acc: '#f3b077', ombre: '#0a0306', lum: '#fff0e0' }, { y: 2012, acc: '#ff9d98', ombre: '#0a0310', lum: '#ffeef0' },
-  { y: 2018, acc: '#e8b98a', ombre: '#020812', lum: '#fff4ea' }, { y: 2026, acc: '#d3dff2', ombre: '#03060c', lum: '#f4f8ff' },
-  { y: 2032, acc: '#8fe3c8', ombre: '#020a0a', lum: '#effff8' }, { y: 2039, acc: '#bdb6ff', ombre: '#070414', lum: '#f2f0ff' },
-  { y: 2046, acc: '#9df0cb', ombre: '#020a08', lum: '#f6fff8' },
-];
+export const EPOQUES = [[2006, '#f0b768'], [2012, '#f2bd74'], [2018, '#f3c484'], [2026, '#f5d3a0'], [2032, '#f7dfba'], [2039, '#f8e6c9'], [2046, '#f9ead2']].map(([y, acc]) => ({ y, acc, ombre: '#050403', lum: '#fff6ea' }));
 export const epoque = (y) => { let i = 0; EPOQUES.forEach((e, k) => { if (y >= e.y) i = k; }); const a = EPOQUES[i], b = EPOQUES[i + 1]; return { i, j: b ? i + 1 : i, f: b ? (y - a.y) / (b.y - a.y) : 0 }; };
 const ACCENTS = EPOQUES.map((e) => new THREE.Color(e.acc));
 const OMBRES = EPOQUES.map((e) => new THREE.Color(e.ombre));
 const LUMIERES = EPOQUES.map((e) => new THREE.Color(e.lum));
-const BLEU = new THREE.Color('#8fb4ff');
+const TRAIT = new THREE.Color('#ffd9a0');
 export const accent = (y, cible = new THREE.Color()) => { const { i, j, f } = epoque(y); return cible.copy(ACCENTS[i]).lerp(ACCENTS[j], f); };
+
+// Temps réel passé par la carte graphique (quand le navigateur l'autorise).
+class Chrono {
+  constructor(gl) { this.gl = gl; this.x = gl.getExtension('EXT_disjoint_timer_query_webgl2'); this.file = []; this.ms = 0; this.q = null; this.n = 0; }
+  debut() { if (!this.x || this.n++ % 4 || this.file.length > 4) return; const g = this.gl; this.q = g.createQuery(); g.beginQuery(this.x.TIME_ELAPSED_EXT, this.q); }
+  fin() {
+    if (!this.x) return; const g = this.gl; if (this.q) { g.endQuery(this.x.TIME_ELAPSED_EXT); this.file.push(this.q); this.q = null; }
+    while (this.file.length && g.getQueryParameter(this.file[0], g.QUERY_RESULT_AVAILABLE)) { const q = this.file.shift(); if (!g.getParameter(this.x.GPU_DISJOINT_EXT)) { const v = g.getQueryParameter(q, g.QUERY_RESULT) / 1e6; if (v > 0 && v < 400) this.ms = this.ms ? this.ms + (v - this.ms) * .12 : v; } g.deleteQuery(q); }
+  }
+}
 
 export class World {
   constructor(canvas, { items, couleur, nettete, calm, qualite }) {
-    this.items = items; this.couleur = couleur; this.nettete = nettete; this.calm = calm; this.hoverId = null; this.flou = 0; this.souris = new THREE.Vector2();
+    this.items = items; this.couleur = couleur; this.nettete = nettete; this.calm = calm; this.hoverId = null; this.flou = 0; this.souris = new THREE.Vector2(); this.marges = { haut: 88, bas: 240 };
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }));
-    r.toneMapping = THREE.NoToneMapping; r.outputColorSpace = THREE.LinearSRGBColorSpace;
-    this.fixe = qualite !== null; this.qi = qualite ?? qualiteAuto(); this._cooldown = 0;
+    r.debug.checkShaderErrors = import.meta.env.DEV; r.toneMapping = THREE.NoToneMapping; r.outputColorSpace = THREE.LinearSRGBColorSpace;
+    const [qi, ech] = qualiteAuto(r), m = memoire();
+    this.fixe = qualite !== null; this.qi = qualite ?? m.qi ?? qi; this._cooldown = 0; this._plafond = 1; this._lisse = 0;
+    // Chaque lieu garde sa propre résolution : la roue, les salles et le passage n'ont pas le même coût.
+    this.echs = new Map(); this.ech0 = this.fixe ? [1, .85, .7, .6][this.qi] : m.ech ?? ech;
     this._teinte = new THREE.Color();
     r.shadowMap.enabled = this.q.ombres; r.shadowMap.type = THREE.PCFShadowMap; r.transmissionResolutionScale = this.q.trans; reglerMatieres(this.q.riche);
-    this.env = environnement(r, null); this.envs = new Map();
-    this.cinema = new Cinema(r);
-    this.dial = new DialScene(this); this.corridor = new Corridor(this); this.active = this.dial;
+    this.env = environnement(r, null);
+    this.cinema = new Cinema(r); cuisine(r); this.chrono = new Chrono(r.getContext());
+    this.dial = new DialScene(this); this.corridor = new Corridor(this); this.tunnel = new Tunnel(this); this.active = this.dial;
     this.frames = []; this.t = 0; this.after = () => {};
-    addEventListener('resize', () => this.resize()); this.resize();
+    let rz = 0; addEventListener('resize', () => { cancelAnimationFrame(rz); rz = requestAnimationFrame(() => this.resize()); }); this.resize();
     addEventListener('pointermove', (e) => this.souris.set((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2));
     let last = performance.now();
     r.setAnimationLoop((now) => {
       const raw = (now - last) / 1000; last = now;
-      if (document.hidden) return;
-      this.frame(Math.min(raw, .06)); this.adapt(raw);
+      if (document.hidden || !this.pret) return;
+      this.chrono.debut(); this.frame(Math.min(raw, .06)); this.chrono.fin(); this.adapt(raw);
     });
   }
 
-  // Reflets accordés à la nébuleuse de l'époque (calculés une fois la carte chargée).
-  eclairer(scene, i) {
-    const t = texture(`neb${i}`); if (!t.image?.width) return;
-    if (!this.envs.has(i)) this.envs.set(i, environnement(this.renderer, t));
-    if (scene.environment !== this.envs.get(i)) scene.environment = this.envs.get(i);
-  }
-
   get q() { return Q[this.qi]; }
+  get ech() { return this.echs.get(this.active) ?? this.ech0; }
   get portrait() { return innerWidth / innerHeight < .85; }
-  show(which) { this.active = which; this.resize(); }
+  show(which) { if (this.active === which) return; this.active = which; this.frames = []; this._cooldown = Math.max(this._cooldown, 1.2); this.resize(); }
 
   resize() {
-    const w = innerWidth, h = innerHeight;
-    let pr = this.q.pr < 1 ? this.q.pr : Math.min(devicePixelRatio || 1, this.q.pr);
-    // Plafond de pixels : un écran 4K ne doit pas rendre 4K si la carte peine.
-    if (w * h * pr * pr > MAX_PIXELS) pr = Math.sqrt(MAX_PIXELS / (w * h));
-    pr = Math.max(.5, pr);
-    this.renderer.setPixelRatio(pr); this.renderer.setSize(w, h, false);
-    const W = Math.round(w * pr), H = Math.round(h * pr);
-    if (this.cinema.w !== W || this.cinema.h !== H || this.cinema.opt !== this.q) this.cinema.taille(W, H, this.q);
-    this.dial.resize(W, H); this.corridor.resize(w, h);
+    const w = innerWidth, h = innerHeight, q = this.q, pr = Math.max(.6, Math.min(devicePixelRatio || 1, q.dpr, Math.sqrt(q.toile / (w * h))));
+    if (this.renderer.getPixelRatio() !== pr || this._w !== w || this._h !== h) { this.renderer.setPixelRatio(pr); this.renderer.setSize(w, h, false); this._w = w; this._h = h; }
+    const cw = Math.round(w * pr), ch = Math.round(h * pr), W = Math.round(cw * this.ech / 2) * 2, H = Math.round(ch * this.ech / 2) * 2, c = this.cinema;
+    if (c.w !== W || c.h !== H || c.opt !== q || c._cw !== cw) { c.taille(W, H, q, cw, ch); c._cw = cw; }
+    this.dial.resize(w, h); this.corridor.resize(w, h, pr * this.ech); this.tunnel.resize(w, h, pr * this.ech, W, H);
   }
 
   appliquerQualite() {
     const q = this.q, r = this.renderer;
     r.transmissionResolutionScale = q.trans; reglerMatieres(q.riche);
-    r.shadowMap.enabled = q.ombres; this.corridor.key.castShadow = q.ombres;
-    this.cinema.opt = null; // force la recréation des cibles (MSAA, demi-résolution)
-    this.resize();
+    r.shadowMap.enabled = q.ombres; this.corridor.key.castShadow = q.ombres; this.resize();
   }
 
-  // La qualité s'adapte dans les deux sens, avec une temporisation pour éviter les oscillations.
+  // Objectif : 60 images par seconde. On joue d'abord sur la résolution, ensuite sur les effets.
   adapt(dt) {
-    if (this.fixe || document.hidden || dt > .5) { this.frames = []; return; }
-    this._cooldown = Math.max(0, this._cooldown - dt);
-    this.frames.push(dt); if (this.frames.length < 60) return;
-    const m = [...this.frames].sort((a, b) => a - b)[30]; this.frames = [];
+    if (this.fixe || dt > .25) { this.frames = []; return; }
+    this._cooldown -= dt; this.frames.push(dt); if (this.frames.length < 24) return;
+    const t = [...this.frames].sort((a, b) => a - b), m = t[12], lent = t.filter((x) => x > .021).length; this.frames = [];
     if (this._cooldown > 0) return;
-    const limite = [.024, .031, .040][this.qi] ?? .05;
-    if (m > limite && this.qi < Q.length - 1) { this.qi++; this._cooldown = 4; this.appliquerQualite(); }
-    else if (m < limite * .5 && this.qi > 0) { this.qi--; this._cooldown = 12; this.appliquerQualite(); }
+    const e = this.ech, gpu = this.chrono.ms, poser = (x) => { this.echs.set(this.active, x); this.resize(); };
+    if (m > .0185 || lent > 6) {
+      this._lisse = 0;
+      if (e > .5) { const x = Math.max(.5, e * (m > .03 ? .72 : .9)); this._plafond = x; poser(x); this._cooldown = .6; }
+      else if (this.qi < Q.length - 1 && m > .0215) { this.qi++; this.echs.clear(); this.ech0 = .62; this.appliquerQualite(); this._cooldown = 1.5; }
+    } else {
+      this._lisse += m * 24;
+      // On ne remonte que si la carte a vraiment de la marge, sinon l'image oscillerait.
+      const marge = gpu ? gpu < 9 : this._lisse > 14;
+      if (marge && e < 1 && (gpu || e * 1.08 < this._plafond || this._lisse > 40)) { poser(Math.min(1, e * 1.08)); this._cooldown = 2.5; if (!gpu) this._lisse = 0; }
+      else if (gpu && gpu < 5.5 && e >= 1 && this.qi > 0 && this._lisse > 6) { this.qi--; this.echs.clear(); this.ech0 = .8; this.appliquerQualite(); this._cooldown = 4; this._lisse = 0; }
+    }
+    try { localStorage.setItem(CLE, JSON.stringify({ qi: this.qi, ech: +Math.min(...this.echs.values(), this.ech0).toFixed(2) })); } catch { /* stockage indisponible */ }
+  }
+
+  // Prépare tout ce qui ferait un arrêt plus tard : programmes de la carte graphique, reflets des époques.
+  async prechauffer() {
+    const r = this.renderer, limite = (p, ms) => Promise.race([p, new Promise((ok) => setTimeout(ok, ms))]);
+    r.setRenderTarget(this.cinema.a);
+    const p = [r.compileAsync(this.dial.scene, this.dial.camera), this.cinema.preparer()];
+    r.setRenderTarget(null);
+    await limite(Promise.all([...p, ...['earth_nightmap', 'nuit_europe', 'earth_daymap', 'earth_clouds'].map((n) => pret(n))]).catch(() => {}), 4000); this.pret = true;
+  }
+  async prechaufferSuite() {
+    const r = this.renderer, image = () => new Promise((ok) => setTimeout(ok, 60)); r.setRenderTarget(this.cinema.a);
+    const p = [r.compileAsync(this.corridor.scene, this.corridor.camera), r.compileAsync(this.tunnel.scene, this.tunnel.camera), r.compileAsync(this.tunnel.calcul, this.tunnel.camera), r.compileAsync(this.tunnel.gaz, this.tunnel.camera)]; r.setRenderTarget(null);
+    await Promise.all(p).catch(() => {});
+    for (let i = 0; i < EPOQUES.length; i++) { await pret(`neb${i}`); await image(); r.initTexture(texture(`neb${i}`)); }
+    await image(); this.tunnel.cuire(r);
+    for (const t of aCuire()) { await image(); t.userData.cuire(); }
+    for (const n of CARTES) { await pret(n); await image(); r.initTexture(texture(n)); }
   }
 
   frame(dt) {
     this.t += dt; const a = this.active, c = this.cinema; a.update(this.t, dt); a.prerender?.(this.renderer, this.t);
-    const y = a === this.dial ? 2006 + this.dial.pos : THREE.MathUtils.clamp(2006 - this.corridor.z / this.corridor.D, 2006, 2046), { i, j, f } = epoque(y);
+    const y = THREE.MathUtils.clamp(a.annee, 2006, 2046), { i, j, f } = epoque(y);
     c.fin.uniforms.ombre.value.copy(OMBRES[i]).lerp(OMBRES[j], f); c.fin.uniforms.lumiere.value.copy(LUMIERES[i]).lerp(LUMIERES[j], f);
-    accent(y, this._teinte); c.fin.uniforms.teinteS.value.copy(this._teinte).lerp(BLEU, .35);
-    c.flou += (this.flou - c.flou) * (1 - Math.exp(-dt * 5)); c.vitesse = a === this.dial ? this.dial.dive ** 2 : this.corridor.warp ?? 0;
-    c.dof = a.dof ?? 0; c.focus = a.mise ?? 18; c.force = a === this.dial ? .5 : .22; c.bloom.strength = (a === this.dial ? .11 : .22) + c.vitesse * .25;
+    accent(y, this._teinte); c.fin.uniforms.teinteS.value.copy(this._teinte).lerp(TRAIT, .35);
+    c.flou += (Math.max(this.flou, a.brume ?? 0) - c.flou) * (1 - Math.exp(-dt * 5)); c.vitesse = a === this.dial ? this.dial.dive ** 2 : a.warp ?? 0;
+    c.dof = a.dof ?? 0; c.focus = a.mise ?? 18; c.force = a === this.dial ? .4 : .2; c.halo = (a === this.dial ? .2 : .26) + c.vitesse * .25;
     c.rendre(a.scene, a.camera, this.t, dt, this.calm); this.after(this.t, dt);
   }
 }

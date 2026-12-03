@@ -10,6 +10,6 @@ float fbm(vec3 p,int n){ float s=0.,a=.5; for(int i=0;i<6;i++){ if(i>=n)break; s
 export const STARS = /* glsl */`
 vec3 starField(vec3 d){ vec3 c=vec3(0.);
   for(int i=0;i<3;i++){ float s=55.+float(i)*70.; vec3 q=d*s,ip=floor(q),h=h33(ip+float(i)*17.),f=fract(q)-.5-(h-.5)*.6;
-    float m=smoothstep(.16,.0,length(f))*step(.955,h.x); c+=m*mix(vec3(1.,.82,.62),vec3(.72,.86,1.),h.y)*(.25+h.z*1.5); }
+    float m=smoothstep(.16,.0,length(f))*step(.955,h.x); c+=m*mix(vec3(1.,.86,.68),vec3(1.,.98,.95),h.y)*(.25+h.z*1.5); }
   return c; }
 `;

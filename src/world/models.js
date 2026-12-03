@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { NOISE } from './glsl.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mat, modele, texture } from './matieres.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -31,11 +30,30 @@ const link = (a, b, r, mat, g) => { const d = b.clone().sub(a), m = add(g, G.cyl
 const fibo = (n) => Array.from({ length: n }, (_, i) => { const y = 1 - 2 * (i + .5) / n, r = Math.sqrt(1 - y * y), a = i * 2.39996; return V(Math.cos(a) * r, y, Math.sin(a) * r); });
 
 // ---------- Astres ----------
+// Les planètes inventées demandaient des centaines de calculs par pixel et par image. Leur surface est
+// maintenant calculée une seule fois, dans une carte, puis utilisée comme une photo.
+let four = null; export const cuisine = (r) => { four = r; };
+const surface = /* glsl */`
+ vec3 p=vO*sc+seed*13.7; float w=fbm(p*1.7,4); float n=fbm(p+w*1.4,6), n2=fbm(p*5.+w*2.,4); vec3 col; float spec=0.;
+ if(bandes>.5){ float y=vO.y*7.+w*1.1+fbm(vec3(vO.x*3.,vO.y*18.,vO.z*3.),4)*1.4; col=mix(ca,cb,.5+.5*sin(y*2.1)); col=mix(col,cc,smoothstep(.45,.75,n)*.55); }
+ else { float l=smoothstep(.47,.5,n); col=mer>.5?mix(cc*(.55+n),mix(ca,cb,smoothstep(.5,.66,n)),l):mix(mix(cc,ca,smoothstep(.3,.5,n)),cb,smoothstep(.48,.68,n)); col*=.72+.56*n2; spec=mer*(1.-l); if(mer>.5){ float cl=fbm(vO*4.+seed+w,5); float k=smoothstep(.52,.7,cl)*.85; col=mix(col,vec3(.95),k); spec*=1.-k; }
+  if(coeur>.5){ vec2 q=vec2(atan(vO.x,vO.z),vO.y); q+=(vec2(w,n2)-.5)*.16; float d=min(length((q-vec2(-.3,.16))*vec2(1.,1.)),min(length(q-vec2(.3,.16)),length((q-vec2(0.,-.22))*vec2(.95,1.05)))); col=mix(col,vec3(.93,.87,.78),smoothstep(.5,.34,d)); } }`;
+const cuites = new Map();
+function cuire(o) {
+  const k = JSON.stringify(o); if (cuites.has(k)) return cuites.get(k);
+  const rt = new THREE.WebGLRenderTarget(1024, 512, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, wrapS: THREE.RepeatWrapping, anisotropy: 4 });
+  const u = { ca: { value: new THREE.Color(o.a) }, cb: { value: new THREE.Color(o.b) }, cc: { value: new THREE.Color(o.c) }, mer: { value: o.mer }, bandes: { value: o.bandes }, seed: { value: o.seed }, sc: { value: o.scale }, coeur: { value: o.coeur } };
+  const m = new THREE.ShaderMaterial({ uniforms: u, depthTest: false, depthWrite: false, vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }', fragmentShader: `${NOISE} uniform vec3 ca,cb,cc; uniform float mer,bandes,seed,sc,coeur; varying vec2 vUv; void main(){ float f=vUv.x*6.2831853, h=(1.-vUv.y)*3.14159265; vec3 vO=vec3(-cos(f)*sin(h),cos(h),sin(f)*sin(h)); ${surface} gl_FragColor=vec4(col,spec); }` });
+  const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m); q.frustumCulled = false; const s = new THREE.Scene(); s.add(q);
+  let fait = false; rt.texture.userData.cuire = () => { if (fait) return; fait = true; const av = four.getRenderTarget(); four.setRenderTarget(rt); four.render(s, new THREE.Camera()); four.setRenderTarget(av); m.dispose(); q.geometry.dispose(); };
+  cuites.set(k, rt.texture); return rt.texture;
+}
+export const aCuire = () => [...cuites.values()];
 export function planetMaterial({ carte = null, teinte = '#ffffff', relief = 1.3, a = '#7a5230', b = '#d8a56a', c = '#3a2417', mer = 0, rim = '#ffca8f', bandes = 0, seed = 1, scale = 2.2, coeur = 0 } = {}) {
-  const terre = carte === 'earth_daymap';
+  const terre = carte === 'earth_daymap', cuit = !carte && four ? cuire({ a, b, c, mer, bandes, seed, scale, coeur }) : null;
   return new THREE.ShaderMaterial({
-    defines: { ...(carte ? { CARTE: 1 } : {}), ...(terre ? { TERRE: 1 } : {}) },
-    uniforms: { ca: { value: new THREE.Color(a) }, cb: { value: new THREE.Color(b) }, cc: { value: new THREE.Color(c) }, cr: { value: new THREE.Color(rim) }, te: { value: new THREE.Color(teinte) }, map: { value: carte ? texture(carte) : null }, nuit: { value: terre ? texture('earth_nightmap') : null }, nuages: { value: terre ? texture('earth_clouds', false) : null },
+    defines: { ...(carte || cuit ? { CARTE: 1 } : {}), ...(terre ? { TERRE: 1 } : {}), ...(cuit ? { CUIT: 1 } : {}) },
+    uniforms: { ca: { value: new THREE.Color(a) }, cb: { value: new THREE.Color(b) }, cc: { value: new THREE.Color(c) }, cr: { value: new THREE.Color(rim) }, te: { value: new THREE.Color(teinte) }, map: { value: carte ? texture(carte) : cuit }, nuit: { value: terre ? texture('earth_nightmap') : null }, nuages: { value: terre ? texture('earth_clouds', false) : null },
       mer: { value: mer }, bandes: { value: bandes }, seed: { value: seed }, sc: { value: scale }, t: { value: 0 }, rel: { value: relief }, coeur: { value: coeur } },
     vertexShader: 'varying vec3 vO,vN,vW,vT; varying vec2 vU; void main(){ vU=uv; vO=normalize(position); vN=normalize(mat3(modelMatrix)*normal); vT=normalize(mat3(modelMatrix)*cross(vec3(0.,1.,0.),normal)+vec3(1e-5)); vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }',
     fragmentShader: /* glsl */`${NOISE}
@@ -43,11 +61,14 @@ uniform vec3 ca,cb,cc,cr,te; uniform float mer,bandes,seed,sc,t,rel,coeur; unifo
 float lum(vec2 u){ return dot(texture2D(map,u).rgb,vec3(.333)); }
 void main(){ vec3 N=normalize(vN), L=normalize(vec3(-.65,.45,.62)), V=normalize(cameraPosition-vW); vec3 col; float spec=0.;
 #ifdef CARTE
- col=texture2D(map,vU).rgb*te; float h0=lum(vU); vec2 e=vec2(1./2048.,1./1024.); float hx=lum(vU+vec2(e.x,0.))-h0, hy=lum(vU+vec2(0.,e.y))-h0; vec3 T=normalize(vT), B=cross(N,T); 
+ vec4 px=texture2D(map,vU); col=px.rgb*te; float h0=lum(vU); vec2 e=vec2(1./2048.,1./1024.); float hx=lum(vU+vec2(e.x,0.))-h0, hy=lum(vU+vec2(0.,e.y))-h0; vec3 T=normalize(vT), B=cross(N,T); 
  #ifdef TERRE
   float eau=smoothstep(.02,.12,col.b-col.r*1.05); spec=eau; float cl=texture2D(nuages,vU+vec2(t*.0007,0.)).r; float om=texture2D(nuages,vU+vec2(t*.0007+.004,-.003)).r; col=mix(col,col*.45,om*.5); col=mix(col,vec3(.94),cl*.92); spec*=1.-cl;
  #else
   N=normalize(N-(T*hx+B*hy)*rel*2.2);
+  #ifdef CUIT
+   spec=px.a;
+  #endif
  #endif
 #else
  vec3 p=vO*sc+seed*13.7; float w=fbm(p*1.7,4); float n=fbm(p+w*1.4,6), n2=fbm(p*5.+w*2.,4);
@@ -69,8 +90,8 @@ const PL = {
   terre: { carte: 'earth_daymap', rim: '#7fb6ff', seed: 2 }, mars: { carte: 'mars', rim: '#e8a27c', seed: 5 }, lune: { carte: 'moon', rim: '#1a1a1c', seed: 7, relief: 2.4 },
   pluton: { a: '#b48a68', b: '#efe0cb', c: '#5d3826', rim: '#9fb4d8', seed: 11, coeur: 1 }, ocean: { mer: 1, a: '#4f7f66', b: '#c9c09a', c: '#114a5c', rim: '#a9f0ff', seed: 17 }, geante: { carte: 'jupiter', rim: '#e8c49a', seed: 3 },
 };
-const astre = (g, r, k, p) => { const m = add(g, G.ball(r, 110), planetMaterial(PL[k] || k), p); m.userData.spin = .1; return m; };
-export function halo(r, c) { return new THREE.Mesh(new THREE.SphereGeometry(r, 64, 44), new THREE.ShaderMaterial({ uniforms: { c: { value: new THREE.Color(c) } }, transparent: true, depthWrite: false, side: THREE.BackSide, blending: THREE.AdditiveBlending, vertexShader: 'varying vec3 n,w; void main(){ n=normalize(mat3(modelMatrix)*normal); vec4 p=modelMatrix*vec4(position,1.); w=p.xyz; gl_Position=projectionMatrix*viewMatrix*p; }', fragmentShader: 'uniform vec3 c; varying vec3 n,w; void main(){ float k=max(dot(normalize(w-cameraPosition),normalize(n)),0.); float l=smoothstep(-.35,.8,dot(-normalize(n)*-1.,normalize(vec3(-.65,.45,.62)))); gl_FragColor=vec4(c*pow(k,4.5)*l*1.5,1.); }' })); }
+const astre = (g, r, k, p) => { const m = add(g, G.ball(r, 72), planetMaterial(PL[k] || k), p); m.userData.spin = .1; m.material.uniforms.map.value?.userData.cuire?.(); return m; };
+export function halo(r, c) { return new THREE.Mesh(new THREE.SphereGeometry(r, 40, 28), new THREE.ShaderMaterial({ uniforms: { c: { value: new THREE.Color(c) } }, transparent: true, depthWrite: false, side: THREE.BackSide, blending: THREE.AdditiveBlending, vertexShader: 'varying vec3 n,w; void main(){ n=normalize(mat3(modelMatrix)*normal); vec4 p=modelMatrix*vec4(position,1.); w=p.xyz; gl_Position=projectionMatrix*viewMatrix*p; }', fragmentShader: 'uniform vec3 c; varying vec3 n,w; void main(){ float k=max(dot(normalize(w-cameraPosition),normalize(n)),0.); float l=smoothstep(-.35,.8,dot(-normalize(n)*-1.,normalize(vec3(-.65,.45,.62)))); gl_FragColor=vec4(c*pow(k,4.5)*l*1.5,1.); }' })); }
 function anneau(g, r, w, c, rot = [Math.PI / 2 - .35, 0, .2]) { return add(g, new THREE.RingGeometry(r, r + w, 96), std(c, .6, .2, { side: THREE.DoubleSide, transparent: true, opacity: .75 }), [0, 0, 0], rot); }
 function caillou(g, r, seed, mat = M.rock(), p) {
   const geo = G.ico(r, 18), a = geo.attributes.position, R = rnd(seed * 997 + 3), k = [R() * 9, R() * 9, R() * 9];
@@ -80,13 +101,38 @@ function caillou(g, r, seed, mat = M.rock(), p) {
   geo.computeVertexNormals(); return add(g, geo, mat, p);
 }
 
+// Arêtes vives : chaque sommet ne garde que les faces proches de la sienne. Découpé en petits morceaux
+// de quelques millisecondes, pour que l'image ne s'arrête jamais.
+const aretes = new Map();
+async function aviver(geo, angle) {
+  if (aretes.has(geo)) return aretes.get(geo);
+  const tache = (async () => {
+    const g = geo.index ? geo.toNonIndexed() : geo.clone(), P = g.attributes.position, n = P.count, F = n / 3, cos = Math.cos(angle);
+    let t = performance.now(); const souffle = () => (performance.now() - t > 5 ? new Promise((ok) => setTimeout(() => { t = performance.now(); ok(); }, 8)) : null);
+    g.computeBoundingBox(); const b = g.boundingBox, e = 1 / (1e-4 * Math.max(1e-9, b.max.distanceTo(b.min))), N = new Float32Array(F * 3), A = V(), B2 = V(), C = V();
+    for (let f = 0; f < F; f++) { A.fromBufferAttribute(P, f * 3); B2.fromBufferAttribute(P, f * 3 + 1); C.fromBufferAttribute(P, f * 3 + 2); C.sub(B2); A.sub(B2); C.cross(A).normalize(); C.toArray(N, f * 3); if (f % 512 === 0) await souffle(); }
+    // Sommets confondus, rangés en listes chaînées.
+    const tete = new Map(), suiv = new Int32Array(n).fill(-1), clef = new Float64Array(n);
+    for (let i = 0; i < n; i++) { const k = (Math.round((P.getX(i) - b.min.x) * e) * 20011 + Math.round((P.getY(i) - b.min.y) * e)) * 20011 + Math.round((P.getZ(i) - b.min.z) * e); clef[i] = k; suiv[i] = tete.get(k) ?? -1; tete.set(k, i); if (i % 1024 === 0) await souffle(); }
+    const R = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      const f = Math.floor(i / 3) * 3, x = N[f], y = N[f + 1], z = N[f + 2]; let X = 0, Y = 0, Z = 0;
+      for (let j = tete.get(clef[i]); j >= 0; j = suiv[j]) { const q = Math.floor(j / 3) * 3; if (N[q] * x + N[q + 1] * y + N[q + 2] * z > cos) { X += N[q]; Y += N[q + 1]; Z += N[q + 2]; } }
+      const l = Math.hypot(X, Y, Z) || 1; R[i * 3] = X / l; R[i * 3 + 1] = Y / l; R[i * 3 + 2] = Z / l; if (i % 512 === 0) await souffle();
+    }
+    g.setAttribute('normal', new THREE.BufferAttribute(R, 3)); return g;
+  })();
+  aretes.set(geo, tache); return tache;
+}
+
 // Modèle extérieur : arrive en différé, se pose à la bonne taille, reçoit matière et ombres.
 function charge(g, nom, { mat: fm, p = [0, 0, 0], r = [0, 0, 0], s, t = 4.2, creux, filament } = {}) {
   const h = sub(g, p); h.rotation.set(...r);
-  const j = modele(nom).then((m) => {
+  const j = modele(nom).then(async (m) => {
     m.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(m), z = b.getSize(V()), c = b.getCenter(V()), k = s ?? t / Math.max(z.x, z.y, z.z);
     m.position.sub(c); const w = new THREE.Group(); w.scale.setScalar(k); w.add(m); h.add(w); const mm = fm?.();
-    m.traverse((o) => { if (!o.isMesh) return; if (creux) o.geometry = toCreasedNormals(o.geometry.clone(), .5); if (mm) o.material = mm; else if (o.material) { o.material.envMapIntensity = 1; } });
+    if (creux) { const l = []; m.traverse((o) => { if (o.isMesh) l.push(o); }); for (const o of l) o.geometry = await aviver(o.geometry, .5); }
+    m.traverse((o) => { if (!o.isMesh) return; if (mm) o.material = mm; else if (o.material) { o.material.envMapIntensity = 1; } });
     if (filament) { const l = new THREE.PointLight(filament, 6, 6); l.position.y = .5; h.add(l); add(h, G.ball(.13), glow('#ffe2ac', 3), [0, .55, 0]); }
   }).catch((e) => console.warn('modèle', nom, e));
   (g.userData.attente ||= []).push(j); return h;
@@ -118,7 +164,7 @@ const B = {
   pluton(g, c) { astre(g, 1.7, 'pluton'); const s = sub(g, [1.6, 1.4, 1.2]); add(s, G.cyl(.4, .5, .25, 3), M.gold()); add(s, G.cyl(.5, .12, .22, 32), M.ivory(), [0, .25, 0]); add(s, G.cyl(.08, .08, .8, 12), M.dark(), [.5, 0, 0], [0, 0, 1.57]); },
   fusee(g, c) { add(g, G.cyl(.42, .42, 4, 36), M.ivory()); add(g, G.cyl(.43, .43, .7, 36), M.dark(), [0, 1.8, 0]); for (let i = 0; i < 4; i++) { const a = i * TAU / 4; add(g, G.box(.36, .05, .3), M.steel(), [Math.cos(a) * .6, 2, Math.sin(a) * .6], [0, -a, 0]); link(V(Math.cos(a) * .42, -1.3, Math.sin(a) * .42), V(Math.cos(a) * 1.4, -2.5, Math.sin(a) * 1.4), .07, M.dark(), g); link(V(Math.cos(a) * .42, -2, Math.sin(a) * .42), V(Math.cos(a) * 1.4, -2.5, Math.sin(a) * 1.4), .05, M.dark(), g); } const f = add(g, G.cone(.3, 1.4, 24), glow(c, 2.2), [0, -2.7, 0], [Math.PI, 0, 0]); f.userData.pulse = .14; add(g, G.cyl(1.9, 1.9, .06, 48), M.dark(), [0, -2.65, 0]); add(g, G.torus(1.3, .03, 80), M.brass(), [0, -2.6, 0], [Math.PI / 2, 0, 0]); },
   lune(g, c) { astre(g, 1.6, 'lune'); const s = sub(g, [0, 1.72, .2]); add(s, G.cyl(.28, .34, .22, 8), M.gold(), [0, .2, 0]); for (let i = 0; i < 4; i++) { const a = i * TAU / 4 + .7; link(V(0, .2, 0), V(Math.cos(a) * .45, -.08, Math.sin(a) * .45), .03, M.steel(), s); } add(s, G.box(1, .02, .24), M.tint('#274b8f', .3, .5), [0, .34, 0]); },
-  artemis(g, c) { astre(g, 1.45, 'lune', [-.5, -.3, -.6]); const o = sub(g); charge(o, 'orion', { t: 1.5, p: [1.2, .6, 1], r: [.5, .4, -.6], mat: M.titane, creux: 1 }); add(g, G.torus(2.2, .008, 120), M.brass(), [-.3, -.2, -.4], [1.25, .3, 0]); },
+  artemis(g, c) { astre(g, 1.45, 'lune', [-.5, -.3, -.6]); const o = sub(g); charge(o, 'orion', { t: 1.5, p: [1.2, .6, 1], r: [.5, .4, -.6], mat: M.porcelaine, creux: 1 }); add(g, G.torus(2.2, .008, 120), M.brass(), [-.3, -.2, -.4], [1.25, .3, 0]); },
   trounoir(g, c) { add(g, G.ball(.85, 40), new THREE.MeshBasicMaterial({ color: '#000' })); for (let i = 0; i < 14; i++) { const m = add(g, G.torus(1.2 + i * .07, .05, 120), glow(i < 4 ? '#ffd9a0' : '#ff7a2a', (1.5 - i * .1)), [0, 0, 0]); m.material.transparent = true; m.material.opacity = .85 - i * .055; m.scale.y = 1; m.position.y = -i * .012; } },
   helico(g) { g.userData.k = 1.45; charge(g, 'ingenuity', { r: [.28, .4, 0] }); },
   jwst(g) { g.userData.k = 1.3; charge(g, 'jwst', { r: [.22, -1.15, 0] }); },
@@ -238,6 +284,8 @@ void main(){ float n=fbm(vP*2.6+vec3(0.,t*.12,0.),4); if(n>net*.75+.1) discard;
 holo.t = { value: 0 };
 export const holoTime = holo.t;
 
+// Fourni par le couloir : prépare les programmes d'un objet sans figer l'image.
+let preparer = async () => {}; export const surPreparation = (f) => { preparer = f; };
 export function build(item, couleur) {
   const inner = new THREE.Group(), attente = [];
   const nom = REGLES.find(([p]) => item.id.startsWith(p))?.[1] ?? 'helix';
@@ -260,6 +308,6 @@ export function build(item, couleur) {
     if (u.wave) { const a = o.geometry.attributes.position; anim.push((t) => { for (let i = 0; i < a.count; i++) { const x = a.getX(i), z = a.getZ(i), r = Math.hypot(x, z); a.setY(i, u.wave === 1 ? .34 * Math.sin(r * 4.2 - t * 4 + Math.atan2(z, x) * 2) / (.6 + r * .5) : .12 * Math.sin(x * 2 + t * 1.4) + .08 * Math.cos(z * 3 + t) + .03 * Math.sin(x * 9 + z * 7 + t * 2)); } a.needsUpdate = true; o.geometry.computeVertexNormals(); }); }
   });
   let arrive = attente.length ? 0 : 1, pret = !attente.length; poser(); habiller();
-  if (attente.length) { inner.visible = false; Promise.all(attente).then(() => { poser(); habiller(); inner.visible = true; pret = true; }); }
+  if (attente.length) { inner.visible = false; Promise.all(attente).then(async () => { poser(); habiller(); inner.visible = true; spin.visible = false; await preparer(inner); spin.visible = true; pret = true; }); }
   return { root, spin, net, update: (t, dt, calm) => { if (pret && arrive < 1) { arrive = Math.min(1, arrive + dt * 1.6); spin.scale.setScalar(.6 + .4 * (1 - (1 - arrive) ** 3)); } spin.rotation.y += dt * (calm ? 0 : .18); if (!calm) anim.forEach((f) => f(t, dt)); } };
 }

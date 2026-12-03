@@ -1,102 +1,84 @@
+// Accueil : la Terre la nuit, vue d'orbite. Chaque lumière est une ville, donc une réussite humaine.
+// Le soleil se lève derrière elle ; l'anneau des années s'ouvre ensuite autour de son équateur.
 import * as THREE from 'three';
 import { NOISE, STARS } from './glsl.js';
-import { mat, annee3d, texture } from './matieres.js';
+import { texture } from './matieres.js';
+import { Y0, Y1, N, creerAnneau, creerAiguille } from './anneau.js';
 
-export const Y0 = 2006, Y1 = 2046, N = Y1 - Y0 + 1;
-const STEP = (Math.PI * 2) / 44, R = 10.6;
+export { Y0, Y1, N };
+const lisse = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+const RAD = Math.PI / 180, RT = 4.6;
 
-const holeFrag = /* glsl */`
-precision highp float;
-uniform vec3 uCam; uniform mat4 uInv; uniform float uTime,uDive,uMix; uniform int uSteps; uniform sampler2D n0,n1; varying vec2 vUv;
-${NOISE}${STARS}
-vec3 ciel(vec3 d){ vec2 u=vec2(atan(d.x,-d.z)/6.2831853+.5,asin(clamp(d.y,-1.,1.))/3.14159265+.5); vec3 a=textureLod(n0,u,0.).rgb,b=textureLod(n1,u,0.).rgb; return mix(a,b,uMix); }
-float filets(vec2 q,float r){ float s=0.,a=.55; vec3 p=vec3(q*1.15,r*3.4); p+=.6*(vec3(vn(p*1.3),vn(p*1.3+5.),vn(p*1.3+9.))-.5); for(int i=0;i<5;i++){ float v=1.-abs(2.*vn(p)-1.); s+=a*v*v; p=p*vec3(2.05,2.05,2.5)+3.7; a*=.52; } return s; }
-vec4 disk(vec3 p, vec3 v){
-  float r=length(p.xz); if(r<2.5||r>9.2) return vec4(0.);
-  float ang=atan(p.z,p.x), n=0.;
-  for(int k=0;k<2;k++){ float ph=fract(uTime/30.+float(k)*.5), w=1.-abs(2.*ph-1.); float a=ang+ph*30.*1.7*pow(r,-1.5)+r*.35; n+=w*filets(vec2(cos(a),sin(a))*1.7+float(k)*7.,r*.8); }
-  float bandes=.35+.65*smoothstep(.2,.8,vn(vec3(r*4.2,3.,1.))); bandes*=.7+.5*vn(vec3(r*17.,1.,2.));
-  float inn=smoothstep(2.5,2.95,r), out_=1.-smoothstep(4.2,9.2,r);
-  float d=inn*out_*(.08+2.3*pow(n,2.6))*bandes;
-  vec3 t=normalize(vec3(-p.z,0.,p.x)); float beta=.64/sqrt(r), g=1./(1.-beta*dot(t,-normalize(v)));
-  float heat=clamp(1.2-(r-2.5)/4.4,0.,1.)*clamp(g,.6,1.5);
-  vec3 c=mix(vec3(.34,.035,.02),vec3(.95,.30,.09),smoothstep(.0,.45,heat)); c=mix(c,vec3(1.,.72,.42),smoothstep(.4,.85,heat)); c=mix(c,vec3(.82,.90,1.),smoothstep(.95,1.5,heat));
-  return vec4(c*d*pow(g,2.4)*(.36+1.12*heat*heat), clamp(d*1.7,0.,.97));
-}
+const cielFrag = /* glsl */`
+precision highp float; uniform mat4 uInv; uniform vec3 uCam,uS; varying vec2 vUv; ${NOISE}${STARS}
+void main(){ vec4 f=uInv*vec4(vUv*2.-1.,1.,1.); vec3 d=normalize(f.xyz/f.w-uCam); float c=dot(d,uS), a=acos(clamp(c,-1.,1.));
+  vec3 col=starField(d)*.9; col+=vec3(1.,.95,.86)*(smoothstep(.0135,.0105,a)*26.+exp(-a*95.)*3.)+vec3(1.,.72,.4)*exp(-a*13.)*.16;
+  gl_FragColor=vec4(col,1.); }`;
+// Lueur du soleil par-dessus la Terre, comme dans un objectif : elle ne vit que si le soleil est visible.
+const lueurFrag = /* glsl */`
+precision highp float; uniform mat4 uInv; uniform vec3 uCam,uS; uniform float uVis; varying vec2 vUv;
+void main(){ vec4 f=uInv*vec4(vUv*2.-1.,1.,1.); vec3 d=normalize(f.xyz/f.w-uCam); float a=acos(clamp(dot(d,uS),-1.,1.));
+  gl_FragColor=vec4((vec3(1.,.9,.74)*exp(-a*46.)*1.5+vec3(1.,.62,.28)*exp(-a*9.)*.11)*uVis,0.); }`;
+const terreV = 'varying vec3 vN,vW; varying vec2 vU; void main(){ vU=uv; vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; vN=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*viewMatrix*w; }';
+const terreF = /* glsl */`
+precision highp float; varying vec3 vN,vW; varying vec2 vU; uniform vec3 uS; uniform sampler2D jour,nuit,fin,nuages; uniform float uLum;
 void main(){
-  vec4 far=uInv*vec4(vUv*2.-1.,1.,1.); vec3 rd=normalize(far.xyz/far.w-uCam), p=uCam, v=rd;
-  float b=dot(p,rd), c=dot(p,p)-169., q=b*b-c; vec3 col=vec3(0.); float tr=1.; bool cap=false;
-  if(q>0.){ float t=-b-sqrt(q); if(t>0.) p+=rd*t;
-    if(t>0.||c<0.){
-    vec3 hv=cross(p,v); float h2=dot(hv,hv), jit=h31(vec3(gl_FragCoord.xy,1.));
-    for(int i=0;i<130;i++){ if(i>=uSteps) break;
-      float r2=dot(p,p), r=sqrt(r2); if(r<1.){cap=true;break;} if(r>13.1&&dot(p,v)>0.) break; if(tr<.02) break;
-      float dt=max(.04,.135*(r-.72))*(130./float(uSteps)); if(i==0) dt*=.5+jit*.5;
-      v+=-1.5*h2*p/(r2*r2*r)*dt; vec3 np=p+v*dt;
-      if(p.y*np.y<0.){ vec4 d=disk(mix(p,np,p.y/(p.y-np.y)),v); col+=tr*d.rgb; tr*=1.-d.a; }
-      col+=tr*vec3(1.,.5,.22)*.0035*dt*exp(-abs(p.y)*2.2)*smoothstep(9.,3.,length(p.xz))*step(1.4,r);
-      p=np; }
-    }}
-  if(!cap){ vec3 dv=normalize(v); col+=tr*(starField(dv)*.8+ciel(dv)*.62); }
-  gl_FragColor=vec4(min(max(col,0.),vec3(30.))*(1.+uDive*2.),1.);
-}`;
+  vec3 n=normalize(vN), v=normalize(cameraPosition-vW); float ns=dot(n,uS), nv=clamp(dot(n,v),0.,1.);
+  // Carte de nuit du globe, et carte fine de l'Europe, de l'Afrique du Nord et du Proche-Orient.
+  vec2 lo=(vU-.5)*vec2(360.,180.), f=(lo-vec2(-30.,15.))/vec2(90.,60.), b=smoothstep(vec2(0.),vec2(.07),f)*smoothstep(vec2(1.),vec2(.93),f);
+  vec3 L=mix(texture2D(nuit,vU).rgb,texture2D(fin,clamp(f,0.,1.)).rgb,b.x*b.y);
+  float l=max(L.r,max(L.g*.95,L.b*.6)), ville=smoothstep(.02,.5,l); ville*=ville*.5+.5;
+  vec3 J=texture2D(jour,vU).rgb; float terre=dot(J,vec3(.5,.4,.1)), nu=texture2D(nuages,vU+vec2(.012,0.)).r;
+  float j=smoothstep(-.03,.3,ns), aube=exp(-pow((ns-.03)/.13,2.));
+  vec3 col=mix(vec3(1.,.5,.16),vec3(1.,.84,.58),ville)*ville*2.1*(1.-j)*(1.-nu*.5)*uLum;
+  col+=vec3(.85,.78,.68)*(terre*.034+nu*.008)*(.35+.65*nv)*(1.-j);
+  col+=vec3(1.,.93,.82)*(terre*.8+nu*.5)*j*.85+vec3(1.,.5,.18)*aube*(.06+.3*nu+.2*terre);
+  // L'air s'allume au bord, du côté du soleil.
+  float mu=dot(normalize(n-v*dot(n,v)+1e-4),normalize(uS-v*dot(uS,v)+1e-4))*.5+.5;
+  col+=mix(vec3(1.,.42,.12),vec3(1.,.86,.66),mu*mu)*pow(1.-nv,5.)*pow(mu,5.)*1.5;
+  gl_FragColor=vec4(col,1.); }`;
+const airF = /* glsl */`
+precision highp float; varying vec3 vN,vW; uniform vec3 uS;
+void main(){ vec3 v=normalize(vW-cameraPosition), p=cameraPosition-v*dot(cameraPosition,v); float h=(length(p)-${RT.toFixed(1)})/${(RT * .05).toFixed(3)};
+  float mu=dot(normalize(p),normalize(uS-v*dot(uS,v)+1e-4))*.5+.5, d=exp(-max(h,0.)*5.5)*smoothstep(1.,.5,h);
+  gl_FragColor=vec4(mix(vec3(1.,.40,.12),vec3(1.,.88,.7),pow(mu,5.))*d*(.05+pow(mu,3.)*.75+pow(mu,28.)*3.4),0.); }`;
 
 export class DialScene {
   constructor(world) {
-    this.w = world; this.dof = 0; this.mise = 10;
+    this.w = world; this.dof = 0; this.mise = 10; this.decal = 0;
     this.scene = new THREE.Scene(); this.camera = new THREE.PerspectiveCamera(45, 1, .1, 200);
-    this.pos = 2026 - Y0; this.target = this.pos; this.last = Math.round(this.pos); this.dive = 0; this.intro = 0; this.reveal = 0; this.revele = false;
+    this.pos = 2026 - Y0; this.target = this.pos; this.last = Math.round(this.pos); this.dive = 0;
+    // Arrivée : « avance » est la consigne (le temps ou la main la poussent), « reveal » la suit comme un ressort.
+    this.avance = 0; this.reveal = 0; this._vr = 0; this._attente = 1.1; this.revele = false; this.lever = 0;
     this.px = 0; this.py = 0; this.speed = 0; this.onTick = () => {};
-    this._look = new THREE.Vector3(); this._cible = new THREE.Vector3(); this._axeZ = new THREE.Vector3(0, 0, 1); this._holeT = -1;
-
-    // Le trou noir est tracé à part, en résolution réduite, puis affiché en fond.
-    this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
-    this.hu = { uCam: { value: new THREE.Vector3() }, uInv: { value: new THREE.Matrix4() }, uTime: { value: 0 }, uDive: { value: 0 }, uMix: { value: 0 }, uSteps: { value: 110 }, n0: { value: null }, n1: { value: null } };
-    const vs = 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }', quad = new THREE.PlaneGeometry(2, 2);
-    this.holeScene = new THREE.Scene();
-    this.holeScene.add(this.fs(new THREE.Mesh(quad, new THREE.ShaderMaterial({ uniforms: this.hu, vertexShader: vs, fragmentShader: holeFrag, depthTest: false, depthWrite: false }))));
-    this.orth = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-    const bg = this.fs(new THREE.Mesh(quad, new THREE.ShaderMaterial({ uniforms: { t: { value: this.rt.texture } }, vertexShader: vs, depthTest: false, depthWrite: false, fragmentShader: 'uniform sampler2D t; varying vec2 vUv; void main(){ gl_FragColor=vec4(texture2D(t,vUv).rgb,1.); }' })));
-    bg.renderOrder = -10; this.scene.add(bg);
-    const occ = new THREE.Mesh(new THREE.SphereGeometry(2.45, 40, 30), new THREE.MeshBasicMaterial({ colorWrite: false })); occ.renderOrder = -5; this.scene.add(occ);
-    this.scene.environment = world.env; this.scene.environmentIntensity = .8;
-    const key = new THREE.PointLight('#ff9a52', 420, 60, 1.7); key.position.set(0, 1.2, 0); this.scene.add(key);
-    const f = new THREE.DirectionalLight('#dfe8ff', .7); f.position.set(-8, 9, 12); this.scene.add(f);
+    this._v = new THREE.Vector3(); this._p = new THREE.Vector3(); this._q = new THREE.Quaternion(); this._dir = new THREE.Vector3();
+    this.soleil();
+    const s = this.S, U = (this.U = { uInv: { value: new THREE.Matrix4() }, uCam: { value: new THREE.Vector3() }, uS: { value: s }, uVis: { value: 0 }, uLum: { value: 0 }, jour: { value: texture('earth_daymap') }, nuit: { value: texture('earth_nightmap') }, fin: { value: texture('nuit_europe') }, nuages: { value: texture('earth_clouds') } });
+    texture('earth_nightmap').anisotropy = texture('nuit_europe').anisotropy = 8;
+    const vs = 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }', quad = new THREE.PlaneGeometry(2, 2), PLUS = { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor };
+    const plein = (fragmentShader, o, plus = {}) => { const m = new THREE.Mesh(quad, new THREE.ShaderMaterial({ uniforms: U, vertexShader: vs, fragmentShader, depthTest: false, depthWrite: false, ...plus })); m.frustumCulled = false; m.renderOrder = o; this.scene.add(m); };
+    plein(cielFrag, -10); plein(lueurFrag, 9, PLUS);
+    const boule = new THREE.SphereGeometry(RT, 128, 96);
+    this.terre = new THREE.Mesh(boule, new THREE.ShaderMaterial({ uniforms: U, vertexShader: terreV, fragmentShader: terreF })); this.scene.add(this.terre);
+    const air = new THREE.Mesh(new THREE.SphereGeometry(RT * 1.05, 96, 64), new THREE.ShaderMaterial({ uniforms: U, vertexShader: terreV, fragmentShader: airF, side: THREE.BackSide, ...PLUS })); air.renderOrder = 2; this.scene.add(air);
+    this.scene.environment = world.env; this.scene.environmentIntensity = .42;
+    const key = new THREE.DirectionalLight('#ffd9a4', .9); key.position.copy(s).multiplyScalar(30); this.scene.add(key);
+    const f = new THREE.DirectionalLight('#ffeeda', .8); f.position.set(-4, 7, 14); this.scene.add(f);
     this.buildRing();
   }
 
-  fs(m) { m.frustumCulled = false; return m; }
-  tour(pts, m, seg = 260) { return new THREE.Mesh(new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), seg), m); }
+  // Le soleil reste posé sur le bord de la Terre, que la caméra soit proche (accueil) ou loin (roue).
+  soleil() {
+    const P = new THREE.Vector3(0, 3.3, 19.8), a = P.clone().normalize().negate(), up = new THREE.Vector3(0, 1, 0).addScaledVector(a, -a.y).normalize(), dr = new THREE.Vector3().crossVectors(a, up).normalize(), fi = -54 * RAD;
+    const w = up.multiplyScalar(Math.cos(fi)).addScaledVector(dr, Math.sin(fi)), al = Math.asin(RT / P.length()) + .7 * RAD;
+    this.S = a.clone().multiplyScalar(Math.cos(al)).addScaledVector(w, Math.sin(al)).normalize(); this.W = a.multiplyScalar(-Math.sin(al)).addScaledVector(w, Math.cos(al)).normalize();
+  }
+  orbite(D, ecart, v) { const al = Math.asin(RT / D) + ecart; return v.copy(this.S).multiplyScalar(-Math.cos(al) * D).addScaledVector(this.W, Math.sin(al) * D); }
 
   buildRing() {
-    const ring = (this.ring = new THREE.Group()); this.scene.add(ring);
-    const or = mat.or(), ti = mat.titane(), ob = mat.obsidienne(); ti.color.set('#3a3d44'); ti.anisotropy = .8;
-    // Lunette : corps en titane sombre, gorge d'obsidienne, filets d'or.
-    ring.add(this.tour([[9.95, -.9], [10.5, -1.12], [10.86, -1.02], [10.94, -.84], [10.62, -.74], [10.6, .58], [10.9, .7], [10.84, .92], [10.5, 1.04], [10.02, .84], [9.95, -.9]], ti));
-    ring.add(this.tour([[10.615, -.72], [10.63, -.7], [10.63, .55], [10.615, .57]], ob));
-    for (const [r, y, e] of [[10.64, .57, .022], [10.64, -.72, .022], [10.86, .82, .03], [10.92, -.93, .034], [10.02, .86, .02]]) { const t = new THREE.Mesh(new THREE.TorusGeometry(r, e, 10, 320), or); t.rotation.x = Math.PI / 2; t.position.y = y; ring.add(t); }
-    // Cannelures de préhension
-    const o = new THREE.Object3D(), cr = new THREE.InstancedMesh(new THREE.CapsuleGeometry(.045, .12, 3, 8), or, 440);
-    for (let i = 0; i < 440; i++) { const a = i / 440 * Math.PI * 2; o.position.set(Math.sin(a) * 10.88, -.93, Math.cos(a) * 10.88); o.rotation.set(0, a, 0); o.updateMatrix(); cr.setMatrixAt(i, o.matrix); } ring.add(cr);
-    // Douze graduations par an, une par mois.
-    const tk = new THREE.InstancedMesh(new THREE.BoxGeometry(.02, 1, .03), new THREE.MeshPhysicalMaterial({ color: '#fff', metalness: 1, roughness: .22 }), N * 12), c1 = new THREE.Color('#e9b068'), c2 = new THREE.Color('#b9d4ee');
-    for (let i = 0; i < N * 12; i++) { const y = i / 12, a = (y - .5 + 1 / 24) * STEP, g = i % 12 === 0, m = i % 6 === 0, h = g ? .42 : m ? .26 : .14; o.position.set(Math.sin(a) * 10.65, .53 - h / 2, Math.cos(a) * 10.65); o.rotation.set(0, a, 0); o.scale.set(g ? 1.7 : 1, h, 1); o.updateMatrix(); tk.setMatrixAt(i, o.matrix); tk.setColorAt(i, y < 20 + 11 / 12 ? c1 : c2); }
-    ring.add(tk);
-    this.nums = []; this._hits = []; this._dir = new THREE.Vector3();
-    for (let i = 0; i < N; i++) {
-      const m = new THREE.MeshPhysicalMaterial({ color: i <= 20 ? '#e2aa62' : '#bcd6f0', metalness: 1, roughness: .2, emissive: '#000' }), g = annee3d(Y0 + i, .36, .05, .014, m, 1.06), a = i * STEP;
-      g.position.set(Math.sin(a) * 10.66, -.2, Math.cos(a) * 10.66); g.rotation.y = a; g.userData = { i, m };
-      const hit = new THREE.Mesh(new THREE.PlaneGeometry(1.45, 1.1), new THREE.MeshBasicMaterial({ visible: false })); hit.userData.i = i; g.add(hit); this.nums.push(g); this._hits.push(hit); ring.add(g);
-    }
-    // Sphère armillaire : deux cercles inclinés qui tournent en sens contraire.
-    this.arm = [[9.3, .3, .05, .05], [8.7, .2, -.1, -.085]].map(([r, x, z, v]) => {
-      const g = new THREE.Group(), s = new THREE.Group(); g.rotation.set(x, 0, z); g.add(s); s.add(this.tour([[r - .05, -.05], [r + .05, -.05], [r + .06, .05], [r - .04, .05], [r - .05, -.05]], ti, 240));
-      const n = 180, t = new THREE.InstancedMesh(new THREE.BoxGeometry(.015, .07, .05), or, n); for (let i = 0; i < n; i++) { const a = i / n * 6.2832; o.position.set(Math.sin(a) * (r + .05), .06, Math.cos(a) * (r + .05)); o.rotation.set(0, a, 0); o.scale.set(1, i % 15 ? 1 : 2.6, 1); o.updateMatrix(); t.setMatrixAt(i, o.matrix); } s.add(t);
-      const p = new THREE.Mesh(new THREE.SphereGeometry(.15, 32, 22), or); p.position.set(r, 0, 0); s.add(p); s.userData.v = v; this.scene.add(g); g.userData.s = s; return g;
-    });
-    // Index : aiguille de verre et d'or.
-    const n = (this.needle = new THREE.Group()), pt = new THREE.Mesh(new THREE.OctahedronGeometry(.17), mat.lueur('#fff6e8', 1.5)); pt.scale.set(.5, 1.7, .5); n.add(pt);
-    const cg = new THREE.Mesh(new THREE.TorusGeometry(.2, .018, 10, 40), or); cg.rotation.x = Math.PI / 2; n.add(cg); n.position.set(0, 1.42, 10.95); this.scene.add(n);
+    const an = (this.anneau = creerAnneau({ fond: '#0c0a08' })), ring = (this.ring = an.ring), or = an.or; this.scene.add(ring);
+    this.nums = an.nums; this._hits = an.hits; this._dir = new THREE.Vector3();
+    const n = (this.needle = creerAiguille(or)); n.position.set(0, 1.42, 10.95); this.scene.add(n);
     // Poussière en suspension
     const k = 500, pos = new Float32Array(k * 3); for (let i = 0; i < k; i++) { const a = Math.random() * 6.28, r = 4 + Math.random() * 14; pos.set([Math.cos(a) * r, (Math.random() - .5) * 6, Math.sin(a) * r], i * 3); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); this.du = { t: { value: 0 } };
@@ -104,54 +86,64 @@ export class DialScene {
     this.dust.frustumCulled = false; this.scene.add(this.dust);
   }
 
+  get annee() { return Y0 + this.pos; }
+  pousser(d) { this._attente = 0; this.avance = THREE.MathUtils.clamp(this.avance + d, 0, 1); }
+  poserAvance(v, r = v) { this.avance = v; this.reveal = r; this._vr = 0; this._attente = 0; this.revele = true; }
   get year() { return Y0 + Math.round(THREE.MathUtils.clamp(this.target, 0, N - 1)); }
   setYear(y) { this.target = THREE.MathUtils.clamp(y - Y0, 0, N - 1); }
   nudge(d) { this.target = THREE.MathUtils.clamp(this.target + d, -.35, N - .65); }
   settle() { this.target = THREE.MathUtils.clamp(Math.round(this.target), 0, N - 1); }
 
-  resize(w, h) {
-    this.camera.aspect = w / h; this.portrait = w / h < .85; this.camera.fov = this.portrait ? 60 : 45; this.camera.updateProjectionMatrix();
-    const s = this.w.q.hole; this.rt.setSize(Math.max(2, Math.round(w * s)), Math.max(2, Math.round(h * s))); this.hu.uSteps.value = this.w.q.steps;
-  }
+  resize(w, h) { this.camera.aspect = w / h; this.portrait = w / h < .85; this.camera.fov = this.portrait ? 60 : 45; this.camera.updateProjectionMatrix(); }
 
   pick(ray) {
     const h = ray.intersectObjects(this._hits, false).find((x) => x.object.getWorldDirection(this._dir).z > .2);
     return h ? Y0 + h.object.userData.i : null;
   }
 
-  holeScreen(w, h) { const p = new THREE.Vector3(0, 0, 0).project(this.camera); return { x: (p.x + 1) / 2 * w, y: (1 - p.y) / 2 * h }; }
+  // Où se trouve le soleil à l'écran.
+  soleilEcran(w, h) { const p = this._p.copy(this.S).multiplyScalar(100).add(this.camera.position).project(this.camera); return { x: (p.x + 1) / 2 * w, y: (1 - p.y) / 2 * h }; }
 
-  update(t, dt) {
-    const delta = this.target - this.pos; this.speed = Math.min(1, Math.abs(delta) * .7);
+  update(t0, dt) {
+    const t = t0 - this.decal, delta = this.target - this.pos; this.speed = Math.min(1, Math.abs(delta) * .7);
     this.pos += delta * (1 - Math.exp(-dt * 9)); const n = Math.round(this.pos), calm = this.w.calm;
     if (n !== this.last && n >= 0 && n < N) { const dir = n > this.last ? 1 : -1; this.last = n; this.onTick(Y0 + n, dir); }
-    this.reveal += ((this.revele ? 1 : 0) - this.reveal) * (1 - Math.exp(-dt * (calm ? 60 : 2.2))); const rv = this.reveal;
-    this.ring.rotation.y = -this.pos * STEP + (1 - rv) * 1.4; this.ring.scale.setScalar(1 + (1 - rv) * 1.1); this.ring.position.y = -(1 - rv) * 3.4;
-    this.needle.position.y = 1.42 + Math.sin(t * 2.2) * .025; this.needle.rotation.y = t * .8;
-    this.arm.forEach((g) => { g.userData.s.rotation.y = calm ? 0 : t * g.userData.s.userData.v + this.pos * g.userData.s.userData.v * 1.6; g.scale.setScalar(.2 + .8 * rv); });
-    for (const m of this.nums) { const d = Math.abs(m.userData.i - this.pos), f = Math.max(0, 1 - d); m.scale.setScalar(1 + f * .42); const v = m.userData.i <= 20; m.userData.m.emissive.setRGB((v ? .2 : .1) + .45 * f, (v ? .125 : .15) + .4 * f, (v ? .05 : .21) + .28 * f); }
-    this.du.t.value = t; this.dust.visible = !calm;
-    const ky = 2006 + this.pos, e = [2006, 2012, 2018, 2026, 2032, 2039, 2046]; let i = 0; e.forEach((y, k) => { if (ky >= y) i = k; }); const j = Math.min(6, i + 1);
-    this.hu.n0.value = texture(`neb${i}`); this.hu.n1.value = texture(`neb${j}`); this.hu.uMix.value = j === i ? 0 : THREE.MathUtils.clamp((ky - e[i]) / (e[j] - e[i]), 0, 1); this.w.eclairer(this.scene, i);
+    if (this.revele && this.avance < 1) { if (this._attente > 0) this._attente -= dt; else this.avance = Math.min(1, this.avance + dt / (calm ? .05 : 4.4)); }
+    if (calm) this.reveal = this.avance; else { this._vr += (20 * (this.avance - this.reveal) - 8.9 * this._vr) * dt; this.reveal += this._vr * dt; }
+    this.lever = calm ? 1 : Math.min(1, this.lever + dt / 3.4);
+    const rv = THREE.MathUtils.clamp(this.reveal, 0, 1), ouvre = lisse(.2, .92, rv), lv = 1 - (1 - this.lever) ** 3;
+    // L'anneau sort de la Terre à plat, s'ouvre, puis prend son épaisseur.
+    this.anneau.maj(this.pos); this.ring.rotation.y -= (1 - ouvre) * 1.6;
+    const er = .4 + .6 * ouvre; this.ring.scale.set(er, Math.max(.004, er * lisse(.4, .96, rv)), er);
+    this.needle.position.y = 1.42 + Math.sin(t * 2.2) * .025; this.needle.rotation.y = t * .8; this.du.t.value = t; this.dust.visible = !calm;
 
-    const c = this.camera, sway = calm ? 0 : 1, q = this.intro = Math.min(1, this.intro + dt / (calm ? .01 : 5)), ee = 1 - (1 - q) ** 3, d = this.dive, dd = d * d * d;
-    const s = this.w.souris, kk = 1 - Math.exp(-dt * 2.5); this.px += (s.x * .9 * sway - this.px) * kk; this.py += (s.y * .45 * sway - this.py) * kk;
-    c.position.set(Math.sin(t * .13) * .5 * sway + this.px, THREE.MathUtils.lerp(7, this.portrait ? 3.7 : 3.3, ee) + Math.sin(t * .17) * .12 * sway + this.py, THREE.MathUtils.lerp(this.portrait ? 25 : 36, this.portrait ? 21.5 : 19.8, ee));
-    const look = this._look.set(0, THREE.MathUtils.lerp(this.portrait ? -4.6 : -4.1, this.portrait ? -2 : -2.1, rv), 0);
-    if (d > 0) { c.position.lerp(this._cible.set(0, .7, 1.25), 1 - (1 - dd) ** 1.2); c.position.applyAxisAngle(this._axeZ, dd * .5); look.multiplyScalar(1 - dd); c.fov = (this.portrait ? 60 : 45) + dd * 60; c.updateProjectionMatrix(); }
-    c.lookAt(look); if (d > 0) c.rotateZ(dd * 1.1);
-    this.ring.visible = rv > .01 && c.position.length() > 11.4; this.needle.visible = this.ring.visible && rv > .9; this.arm.forEach((g) => { g.visible = rv > .05 && c.position.length() > 10; });
-    this.dof = (1 - ee) * .5;
+    const c = this.camera, sway = calm ? 0 : 1, ee = lisse(0, 1, rv), d = this.dive, s = this.w.souris, kk = 1 - Math.exp(-dt * 2.5);
+    this.px += (s.x * sway - this.px) * kk; this.py += (s.y * sway - this.py) * kk;
+    const D0 = this.portrait ? 10.4 : 8.7, D1 = this.portrait ? 23 : 20.07, D = Math.exp(THREE.MathUtils.lerp(Math.log(D0), Math.log(D1), ee));
+    this.orbite(D, (-1.5 + 2.1 * lv + .12 * Math.sin(t * .21) * sway) * RAD, c.position);
+    // Le cadrage : la Terre en bas à droite à l'accueil, puis au centre, sous la roue.
+    const L = (a, b) => THREE.MathUtils.lerp(a, b, ee) * RAD; c.up.set(0, 1, 0); c.lookAt(0, 0, 0);
+    c.rotateY((this.portrait ? L(21, 0) : L(33, 0)) - this.px * .012); c.rotateX((this.portrait ? L(5, -3.4) : L(15, -5.4)) + this.py * .01);
+    if (d > 0) {
+      // Départ : on passe par-dessus la Terre, droit vers le soleil.
+      const e = d * d * (3 - 2 * d), q = this._q.copy(c.quaternion); this._p.copy(this.W).multiplyScalar(7.2).addScaledVector(this.S, 8); c.position.lerp(this._p, e * e);
+      c.lookAt(this._v.copy(this.S).multiplyScalar(60).add(c.position)); c.quaternion.copy(q.slerp(c.quaternion, lisse(0, .7, d))); c.rotateZ(Math.sin(e * Math.PI) * .12);
+    }
+    const fov = (this.portrait ? 60 : 45) + d * d * 22; if (c.fov !== fov) { c.fov = fov; c.updateProjectionMatrix(); }
+    this.ring.visible = rv > .04 && c.position.length() > 11.4; this.needle.visible = this.ring.visible && rv > .5; this.needle.scale.setScalar(Math.max(.001, lisse(.62, .98, rv)));
+    // La Terre montre l'Europe, puis tourne lentement.
+    this.poserTerre(ee, t * .004 * sway);
+    c.updateMatrixWorld(); const U = this.U; U.uCam.value.copy(c.position); U.uInv.value.copy(c.projectionMatrix).multiply(c.matrixWorldInverse).invert();
+    const pc = this._v.copy(c.position).negate(), al = Math.acos(THREE.MathUtils.clamp(pc.dot(this.S) / pc.length(), -1, 1)) - Math.asin(Math.min(1, RT / c.position.length()));
+    U.uVis.value = lisse(-.4 * RAD, .6 * RAD, al); U.uLum.value = .25 + .75 * lv;
   }
 
-  prerender(renderer, t) {
-    // Le trou noir est un fond lent : 24 images/s suffisent et divisent son coût par 2 à 3.
-    // Pendant la plongée, on le rend à chaque image pour garder le mouvement parfait.
-    const rapide = this.dive > .001 || this.intro < .995;
-    if (!rapide && t - this._holeT < 1 / 24) return;
-    this._holeT = t;
-    const c = this.camera; c.updateMatrixWorld(); this.hu.uCam.value.copy(c.position); this.hu.uTime.value = t; this.hu.uDive.value = this.dive ** 3;
-    this.hu.uInv.value.copy(c.projectionMatrix).multiply(c.matrixWorldInverse).invert();
-    renderer.setRenderTarget(this.rt); renderer.render(this.holeScene, this.orth); renderer.setRenderTarget(null);
+  // Place l'Europe (10° E, 45° N) face à un point choisi du globe, nord en haut.
+  poserTerre(ee, tour) {
+    const lon = (THREE.MathUtils.lerp(8, 14, ee)) * RAD - tour, lat = 46 * RAD, e = new THREE.Vector3(Math.cos(lat) * Math.cos(lon), Math.sin(lat), -Math.cos(lat) * Math.sin(lon));
+    const vue = this._p.copy(this.camera.position).normalize(), haut = this._v.set(0, 1, 0).addScaledVector(vue, -vue.y).normalize(), droite = new THREE.Vector3().crossVectors(haut, vue);
+    const a = THREE.MathUtils.lerp(this.portrait ? 20 : 27, this.portrait ? 24 : 26, ee) * RAD, fi = THREE.MathUtils.lerp(-40, 4, ee) * RAD, T = vue.clone().multiplyScalar(Math.cos(a)).addScaledVector(haut, Math.sin(a) * Math.cos(fi)).addScaledVector(droite, Math.sin(a) * Math.sin(fi)).normalize();
+    const base = (x) => { const y = new THREE.Vector3(0, 1, 0).addScaledVector(x, -x.y).normalize(); return new THREE.Matrix4().makeBasis(x, y, new THREE.Vector3().crossVectors(x, y)); };
+    const M = base(T).multiply(base(e).transpose()); this.terre.quaternion.setFromRotationMatrix(M);
   }
 }

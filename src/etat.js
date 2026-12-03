@@ -4,7 +4,7 @@ const ecrire = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } c
 
 const calmeSysteme = matchMedia('(prefers-reduced-motion: reduce)').matches;
 export const reglages = {
-  muet: true, volMusique: .42, volEffets: .7, taille: 1, dys: false, contraste: false,
+  muet: false, voix: true, volMusique: .42, volEffets: .7, taille: 1, dys: false, contraste: false,
   calme: calmeSysteme, figer: calmeSysteme, texte: false, ...lire('musee-reglages', {}),
 };
 export function appliquer() {
@@ -22,7 +22,9 @@ export async function charger() {
 }
 export const item = (id) => data.items.find((i) => i.id === id);
 export const salle = (id) => data.salles.find((s) => s.id === id);
-export const couleur = (id) => salle(id)?.couleur ?? '#ffffff';
+// Interface : une seule lumière, l'or. Les objets réels gardent leur couleur ; le bleu n'est jamais employé.
+export const couleur = (id) => (id === 'futur' ? '#f6e7cc' : '#f0c078');
+export const couleurObjet = (id) => ({ espace: '#e9c48a', futur: '#f3dcb4' })[id] ?? salle(id)?.couleur ?? '#f0c078';
 export const deLAnnee = (y) => data.items.filter((i) => i.annee === y);
 
 const DUREE = 100; // secondes avant qu'un souvenir devienne presque illisible
