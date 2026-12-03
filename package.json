@@ -8,13 +8,15 @@
     "build": "vite build",
     "preview": "vite preview --host",
     "voix": "node scripts/chercher-voix.mjs",
-    "start": "node serveur/index.mjs"
+    "start": "node serveur/index.mjs",
+    "ia": "node scripts/ia-locale.mjs"
   },
   "dependencies": {
     "@fontsource/b612": "^5.3.0",
     "@fontsource/julius-sans-one": "^5.3.0",
     "@fontsource/opendyslexic": "^5.3.0",
     "@fontsource/spectral": "^5.3.0",
+    "@wllama/wllama": "^4.0.0",
     "onnxruntime-web": "^1.31.1",
     "three": "^0.187.0"
   },

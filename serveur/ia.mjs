@@ -21,6 +21,16 @@ function tropVite(ip, max = 30) {
   return l.length > max;
 }
 
+// Internet est-il là ? Une petite question au service d'IA, gardée 30 secondes. Sans Internet, le guide
+// répond sur l'appareil du visiteur ; la voix, elle, est calculée ici et marche sans réseau.
+let joint = { quand: 0, ok: false, encours: null };
+async function internet() {
+  // Un « non » se revérifie vite : au démarrage, le chargement de la voix peut retarder la réponse.
+  if (Date.now() - joint.quand < (joint.ok ? 30e3 : 5e3)) return joint.ok;
+  joint.encours ||= fetch(`${API}/models`, { method: 'HEAD', signal: AbortSignal.timeout(5000) }).then(() => true, () => false).then((ok) => { joint = { quand: Date.now(), ok, encours: null }; return ok; });
+  return joint.encours;
+}
+
 async function corps(req, max) {
   const parts = []; let n = 0;
   for await (const p of req) { n += p.length; if (n > max) throw Object.assign(new Error('trop gros'), { code: 413 }); parts.push(p); }
@@ -84,7 +94,7 @@ export function relais(cle) {
     const u = (req.url || '').split('?')[0];
     if (!u.startsWith('/api/ia/')) return suite ? suite() : json(res, 404, { erreur: 'inconnu' });
     try {
-      if (u === '/api/ia/etat') { demarrer(); return json(res, 200, { pret: !!cle, voix: presente() ? LANGUES : [] }); }
+      if (u === '/api/ia/etat') { demarrer(); return json(res, 200, { pret: !!cle, internet: await internet(), voix: presente() ? LANGUES : [] }); }
       if (req.method !== 'POST') return json(res, 405, { erreur: 'POST attendu' });
       // Derrière le tunnel Cloudflare, toutes les connexions viennent de la machine : on lit l'adresse du visiteur.
       const proche = /^(::1|(::ffff:)?127\.)/.test(req.socket?.remoteAddress ?? ''), ip = (proche && req.headers['cf-connecting-ip']) || req.socket?.remoteAddress || '?';

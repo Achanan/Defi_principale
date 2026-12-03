@@ -1,8 +1,15 @@
 // Le guide : on lui parle ou on lui écrit. Il connaît tout le musée, se souvient de la conversation,
 // répond à voix haute et peut conduire le visiteur à une année, une œuvre ou une visite.
-import { data, item, salle, deLAnnee, esc, $ } from '../etat.js';
+// Frugal : il répond d'abord sur l'appareil (règles + fiches, src/ia/cerveau.js), sans réseau.
+// L'IA en ligne ne sert que pour une question qu'il ne sait pas traiter, et seulement si Internet est là.
+import { data, item, salle, deLAnnee, reglages, esc, $ } from '../etat.js';
 import { voix, codeLangue } from '../voix.js';
 import { creerBlob, VOIX } from './blob.js';
+import { creerCerveau } from '../ia/cerveau.js';
+import { reseau } from '../ia/reseau.js';
+import { ecouteLocale } from '../ia/ecoute.js';
+import { redacteur } from '../ia/redacteur.js';
+import { mesures } from '../ia/mesures.js';
 
 const API = 'api/ia/';
 const plier = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -50,7 +57,7 @@ FICHES UTILES
 ${fort ? tr.slice(0, 5).map(detail).join('\n') + '\n' + tr.slice(5, 14).map(fiche).join('\n') : I.map((e) => `[${e.k}] ${e.it.annee} ${e.it.titre}`).join('\n')}`.slice(0, 11000);
 }
 
-// Sans réseau ou sans clé : le guide répond avec les fiches du musée.
+// Ancienne réponse de secours, gardée si les traductions n'ont pas pu être lues.
 export function reponseLocale(q) {
   const p = plier(q), an = (q.match(/\b20[0-4]\d\b/) ?? [])[0];
   if (/^(bonjour|salut|hello|bonsoir|coucou)\b/.test(p)) return 'Bonjour ! Dites-moi une année, ou un sujet comme l’espace, la santé ou le climat.';
@@ -84,12 +91,18 @@ export function creerAssistant(app) {
   const el = $('#guide'), fil = $('#g-fil'), etatT = $('#g-etat'), champ = $('#g-champ'), form = $('#g-form'), bMicro = $('#g-micro'), bJeter = $('#g-jeter'), bFermer = $('#g-fermer'), ondeRec = $('#g-onde'), tempsRec = $('#g-temps'), panneau = $('#g-panneau');
   const blob = creerBlob($('#ai-blob'), { niveau: () => (mode === 'ecoute' ? rec?.vol ?? 0 : voix.niveau()) }), legende = $('#g-legende'), envoyer = $('#g-envoyer'), bulleT = $('#g-bulle'); blob.activer(true);
   const histo = []; let mode = 'repos', rec = null, tour = 0, flux = null, courant = null, lecteur = null;
+  // Le cerveau local : les fiches, traduites d'avance en anglais et en arabe (86 ko).
+  let cerveau = null; const memoire = {};
+  const pretCerveau = fetch(`${import.meta.env.BASE_URL}data/traductions.json`).then((r) => (r.ok ? r.json() : {})).catch(() => ({}))
+    .then((trad) => { cerveau = creerCerveau({ data, trad }); }).catch((e) => console.warn('Cerveau local :', e));
+  el.addEventListener('pointerdown', () => redacteur.charger(), { once: true });
+  reseau.verifier(); reseau.surChange(() => { if (mode === 'repos') poserMode('repos'); });
 
-  const TXT = { repos: 'Une question ?', ecoute: 'Je vous écoute', transcrit: 'Un instant', pense: 'Je réfléchis', prepare: 'Je prépare ma voix', parle: 'Je vous réponds' };
+  const TXT = { get repos() { return reseau.ia ? 'Une question ?' : 'Hors ligne · je réponds quand même'; }, ecoute: 'Je vous écoute', transcrit: 'Un instant', pense: 'Je réfléchis', prepare: 'Je prépare ma voix', parle: 'Je vous réponds' };
   // Ce que fait un clic sur le personnage, écrit sous lui.
   const LEG = { repos: 'Parlez-moi', ecoute: 'Touchez pour envoyer', transcrit: 'Un instant', pense: 'Je réfléchis', prepare: 'Je réfléchis', parle: 'Touchez pour arrêter' };
   function poserMode(m, t) {
-    mode = m; el.dataset.mode = m; etatT.textContent = t ?? TXT[m] ?? ''; legende.textContent = LEG[m] ?? '';
+    mode = m; el.dataset.mode = m; el.dataset.reseau = reseau.ia ? 'en' : 'hors'; etatT.textContent = t ?? TXT[m] ?? ''; legende.textContent = LEG[m] ?? '';
     blob.pense(m === 'pense' || m === 'transcrit' || m === 'prepare'); blob.parle(m === 'parle');
     const enr = m === 'ecoute', occ = m === 'parle' || m === 'pense' || m === 'prepare' || m === 'transcrit';
     envoyer.hidden = enr || occ || !champ.value.trim(); if (m !== 'repos') taire();
@@ -171,12 +184,21 @@ export function creerAssistant(app) {
     const onde = $('.g-onde', m), b = $('.g-lire', m); dessinerOndes(onde, pics); bas();
     son.arrayBuffer().then((a) => (app.sound.ctx ?? new AudioContext()).decodeAudioData(a)).then((buf) => { const x = buf.getChannelData(0); b.onclick = () => jouerNote(m, b, onde, [x], buf.sampleRate, pics); }).catch(() => { b.disabled = true; });
     try {
-      const rep = await fetch(`${API}ecoute`, { method: 'POST', headers: { 'Content-Type': type || 'audio/webm' }, body: son });
-      if (!rep.ok) throw new Error(rep.status); const d = await rep.json(); if (moi !== tour) return;
+      // En ligne : Whisper « large » chez Groq. Sans Internet (ou si le visiteur le préfère) : Whisper « base » ici.
+      await reseau.verifier(); let d = null;
+      if (reseau.ia && reglages.guide !== 'local') {
+        try { const t0 = performance.now(), rep = await fetch(`${API}ecoute`, { method: 'POST', headers: { 'Content-Type': type || 'audio/webm' }, body: son }); if (rep.ok) { d = await rep.json(); mesures.noter('ecouteEnLigne', { ms: performance.now() - t0 }); } } catch { /* repli sur l'appareil */ }
+      }
+      if (!d) {
+        if (!await ecouteLocale.dispo()) throw new Error('écoute absente');
+        const suivre = setInterval(() => { if (moi === tour && ecouteLocale.etat === 'charge') etatT.textContent = `Je prépare mon écoute… ${Math.round(ecouteLocale.progres * 100)} %`; }, 300);
+        try { const t0 = performance.now(); d = await ecouteLocale.transcrire(son, app.sound.ctx); mesures.noter('ecouteLocale', { ms: performance.now() - t0 }); } finally { clearInterval(suivre); }
+      }
+      if (moi !== tour) return;
       if (!d.texte) { $('.g-dit', m).textContent = '(inaudible)'; direErreur('Je n’ai pas bien entendu. Pouvez-vous répéter ?'); return; }
       $('.g-dit', m).textContent = d.texte; $('.g-dit', m).dir = 'auto'; m.classList.add('lu'); bas();
       repondre(d.texte, codeLangue(d.langue));
-    } catch { if (moi !== tour) return; $('.g-dit', m).textContent = '(non transcrit)'; direErreur('Le service d’écoute ne répond pas. Écrivez-moi votre question ici.', true); }
+    } catch { if (moi !== tour) return; $('.g-dit', m).textContent = '(non transcrit)'; direErreur(reseau.ia ? 'Le service d’écoute ne répond pas. Écrivez-moi votre question ici.' : 'Sans Internet, je ne peux pas encore vous écouter sur cet appareil. Écrivez-moi votre question ici.', true); }
   }
 
   function direErreur(t, ecrire = false) {
@@ -193,6 +215,7 @@ export function creerAssistant(app) {
     else if (k === 'visite') { const p = data.parcours.find((x) => x.id === v); if (p) app.demarrerVisite(p); }
     else if (k === 'plan') app.ouvrirPlan();
     else if (k === 'retour') app.retour();
+    else if (k === 'reglage') app.reglage?.(v);
   }
 
   // Si l'IA n'envoie que la balise, le guide présente lui-même la destination.
@@ -204,8 +227,30 @@ export function creerAssistant(app) {
     return k === 'plan' ? 'Voici le plan du musée.' : k === 'retour' ? 'Retour à l’accueil.' : 'Pouvez-vous préciser votre question ?';
   }
 
-  async function repondre(question, langue = 'fr') {
+  // D'où vient la réponse, et sur quelles fiches elle s'appuie : affiché sous chaque réponse.
+  const MOTS = {
+    fr: { hors: 'Hors ligne, sur votre appareil', ici: 'Sur votre appareil', ia: 'IA en ligne', modele: 'Rédigé sur votre appareil par une petite IA', doute: 'réponse incertaine', fiche: 'fiche', fiction: 'fiction' },
+    en: { hors: 'Offline, on your device', ici: 'On your device', ia: 'Online AI', modele: 'Written on your device by a small AI', doute: 'uncertain answer', fiche: 'card', fiction: 'fiction' },
+    ar: { hors: 'بدون إنترنت، على جهازك', ici: 'على جهازك', ia: 'ذكاء اصطناعي عبر الإنترنت', modele: 'كتبه ذكاء اصطناعي صغير على جهازك', doute: 'إجابة غير مؤكدة', fiche: 'بطاقة', fiction: 'خيال' },
+  };
+  function source(r, enLigne, l, modele = false) {
+    const M = MOTS[l] ?? MOTS.fr, ids = (r?.sources ?? []).slice(0, 2), it0 = ids.map(item).find((i) => i?.wikipedia);
+    const parts = [modele ? M.modele : enLigne ? M.ia : reseau.ia ? M.ici : M.hors];
+    if (!enLigne && r?.confiance === 'incertain') parts.push(M.doute);
+    for (const id of ids) { const it = item(id); if (it) parts.push(`<button type="button" class="g-fiche" data-id="${esc(id)}">${esc(cerveau?.titre(it, l) ?? it.titre)}, ${it.annee}${it.statut === 'anticipation' ? ` (${M.fiction})` : ''}</button>`); }
+    if (it0) parts.push(`<a href="https://fr.wikipedia.org/wiki/${encodeURIComponent(it0.wikipedia.replace(/ /g, '_'))}" target="_blank" rel="noopener">Wikipédia<span class="vh"> (nouvelle fenêtre)</span></a>`);
+    return `<p class="g-source" dir="auto">${parts.join(' · ')}</p>`;
+  }
+  fil.addEventListener('click', (e) => { const b = e.target.closest('.g-fiche'); if (b) app.choisir(b.dataset.id); });
+
+  async function repondre(question, langueEntendue = null) {
     const moi = ++tour; poserMode('pense');
+    await Promise.all([pretCerveau, reseau.verifier()]); if (moi !== tour) return;
+    // 1. Le cerveau local répond toujours, en moins d'une milliseconde.
+    if (langueEntendue) memoire.langue = langueEntendue;
+    const loc = cerveau?.repondre(question, { ...app.position(), enLigne: reseau.ia }, memoire) ?? null, langue = loc?.langue ?? langueEntendue ?? 'fr';
+    // 2. L'IA en ligne seulement s'il n'est pas sûr (ou si le visiteur la préfère), et si Internet est là.
+    const choix = reglages.guide ?? 'econome', enLigne = reseau.ia && choix !== 'local' && (!loc || choix === 'enligne' || loc.confiance === 'incertain');
     const m = (courant = bulle('lui', `<div class="g-attente"><i class="g-points"><b></b><b></b><b></b></i></div>`)); bas();
     const ph = [], sons = []; let taux = 22050, note = null, total = 0, recu = '', ouvert = true, actions = 0;
     const corps = () => { if (!$('.g-texte', m)) m.innerHTML = `<p class="g-texte" dir="auto" aria-hidden="true"></p><span class="g-heure">${heure()}</span>`; return $('.g-texte', m); };
@@ -244,27 +289,49 @@ export function creerAssistant(app) {
       const coupe = recu.lastIndexOf('[['), bon = coupe >= 0 ? recu.slice(0, coupe) : recu; recu = coupe >= 0 ? recu.slice(coupe) : '';
       if (bon) { texte += bon; f.ajouter(bon); }
     };
-    let texte = '', derniere = '';
-    try {
-      const ctl = new AbortController(), garde = setTimeout(() => ctl.abort(), 20000); m._abandon = () => ctl.abort();
-      const rep = await fetch(`${API}chat`, { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'system', content: consigne(question, app.position(), langue) }, ...histo.slice(-8), { role: 'user', content: question }] }) });
+    let texte = '', derniere = '', viaIA = false, viaModele = false;
+    // Le petit modèle rédige, à partir des fiches. Les ordres (aller, ouvrir, régler) restent immédiats.
+    let redige = null;
+    if (!enLigne && loc && ['oeuvre', 'theme'].includes(loc.intention) && loc.sources.length && loc.confiance !== 'incertain' && (redacteur.etat === 'pret' || await redacteur.gardee())) {
+      const ctl = new AbortController(); m._abandon = () => ctl.abort();
+      const la = await Promise.race([redacteur.charger(), new Promise((ok) => setTimeout(ok, 10000, false))]); if (moi !== tour) return;
+      if (la) {
+        const fiches = loc.sources.slice(0, 2).map(item).map((it) => `${cerveau.titre(it, langue)} (${it.annee}${it.statut === 'anticipation' ? ', imagined fiction' : ''}). ${['qui', 'resume', 'impact'].map((c) => cerveau.champ(it, c, langue)).filter(Boolean).join('. ')}`).join('\n');
+        if (loc.sources.map(item).some((it) => it.statut === 'anticipation')) { const x = { fr: 'C’est une fiction du musée.', en: 'This is a museum fiction.', ar: 'هذا عمل خيالي من المتحف.' }[langue]; texte += `${x} `; f.ajouter(`${x} `); }
+        redige = await redacteur.rediger({ question, langue, fiches, arret: ctl.signal, surPhrase: (p) => { if (moi === tour) { texte += `${p} `; f.ajouter(`${p} `); } } }).catch((e) => { if (moi === tour) console.warn('Petit modèle :', e.message); return null; });
+        if (moi !== tour) return;
+        if (redige) mesures.d.dernierModele = { ...redige, fils: redacteur.fils };
+      }
+    }
+    if (redige?.dit) { viaModele = true; mesures.noter('local', { ms: redige.ms }); }
+    else if (!enLigne && loc) { recu = ''; ouvert = false; for (const x of loc.actions) { if (!actions++) derniere = x; agir(x); } texte = loc.texte; f.ajouter(`${loc.texte} `); mesures.noter('local', { ms: loc.ms }); }
+    else try {
+      const t0 = performance.now(); let octets = 0;
+      const ctl = new AbortController(), garde = setTimeout(() => ctl.abort(), 10000); m._abandon = () => ctl.abort();
+      const corpsQ = JSON.stringify({ messages: [{ role: 'system', content: consigne(question, app.position(), langue) }, ...histo.slice(-8), { role: 'user', content: question }] }); octets += corpsQ.length;
+      const rep = await fetch(`${API}chat`, { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json' }, body: corpsQ });
       if (!rep.ok || !/event-stream/.test(rep.headers.get('content-type') ?? '')) throw new Error(rep.status);
       const lec = rep.body.getReader(), dec = new TextDecoder(); let tampon = '';
       for (;;) {
-        const { done, value } = await lec.read(); if (done) break; if (moi !== tour) { ctl.abort(); clearTimeout(garde); return; }
+        const { done, value } = await lec.read(); if (done) break; octets += value.length; if (moi !== tour) { ctl.abort(); clearTimeout(garde); return; }
         tampon += dec.decode(value, { stream: true }); const l = tampon.split('\n'); tampon = l.pop();
         for (const x of l) { if (!x.startsWith('data:')) continue; const d = x.slice(5).trim(); if (d === '[DONE]') continue; try { const c = JSON.parse(d).choices?.[0]?.delta?.content; if (c) donner(c); } catch { /* ligne incomplète */ } }
       }
       clearTimeout(garde); if (!texte.trim() && !recu.trim() && !actions) throw new Error('vide');
-    } catch (e) { if (moi !== tour) return; if (!texte.trim()) { recu = ''; ouvert = true; donner(reponseLocale(question)); } }
+      viaIA = true; mesures.noter('enLigne', { ms: performance.now() - t0, octets });
+    } catch (e) {
+      // L'IA en ligne n'a pas répondu : le cerveau local prend le relais, sans attendre davantage.
+      if (moi !== tour) return;
+      if (!texte.trim()) { recu = ''; ouvert = true; if (loc) { for (const x of loc.actions) { if (!actions++) derniere = x; agir(x); } texte = loc.texte; f.ajouter(`${loc.texte} `); mesures.noter('local', { ms: loc.ms }); } else donner(reponseLocale(question)); }
+    }
     if (recu.trim()) { ouvert = false; const r = recu; recu = ''; texte += r; f.ajouter(r); }
     if (!texte.trim()) { texte = presenter(derniere); f.ajouter(`${texte} `); }
-    f.terminer(); m.insertAdjacentHTML('beforeend', `<p class="vh">${esc(texte.trim())}</p>`);
+    f.terminer(); m.insertAdjacentHTML('beforeend', `<p class="vh">${esc(texte.trim())}</p>${source(loc, viaIA, langue, viaModele)}`);
     histo.push({ role: 'user', content: question }, { role: 'assistant', content: texte.trim().slice(0, 600) }); if (histo.length > 12) histo.splice(0, histo.length - 12);
   }
 
   function couper() { if (mode === 'repos') return; tour++; courant?._abandon?.(); $('.g-attente', courant ?? el)?.closest('.g-msg')?.remove(); flux?.arreter(); flux = null; voix.stop(app.sound, 'guide'); poserMode('repos'); }
-  function ecrire(t) { const q = t.trim(); if (!q) return; couper(); arreterLecteur(); app.eveiller(); champ.value = ''; const m = bulle('moi', `<p class="g-dit" dir="auto">${esc(q)}</p><span class="g-heure">${heure()}</span>`); m.classList.add('lu'); bas(); repondre(q, /[؀-ۿ]/.test(q) ? 'ar' : /\b(the|what|how|is|are|show|me|please|who|tell)\b/i.test(q) && !/[éèàç]|\b(le|la|les|est|une|des|montre)\b/i.test(q) ? 'en' : 'fr'); }
+  function ecrire(t) { const q = t.trim(); if (!q) return; couper(); arreterLecteur(); app.eveiller(); champ.value = ''; const m = bulle('moi', `<p class="g-dit" dir="auto">${esc(q)}</p><span class="g-heure">${heure()}</span>`); m.classList.add('lu'); bas(); repondre(q); }
 
   // Toucher : parler puis envoyer. Maintenir : parler tant que le doigt reste posé. Glisser à gauche : effacer.
   let appui = null;

@@ -5,6 +5,8 @@ import { voix } from './voix.js';
 import { World } from './world/engine.js';
 import { reglages, appliquer, charger, data, item, salle, couleur, couleurObjet, deLAnnee, souvenirs, esc, $ } from './etat.js';
 import { cartel } from './ui/cartel.js';
+import { mesures } from './ia/mesures.js';
+import { paquets, preparer, etat as etatPaquet, oublier as oublierPaquet } from './ia/horsligne.js';
 import { plan } from './ui/plan.js';
 import { Formes } from './ui/formes.js';
 import { creerAssistant } from './ui/assistant.js';
@@ -24,6 +26,14 @@ const app = {
   annoncer(t) { $('#annonce').textContent = ''; setTimeout(() => { $('#annonce').textContent = t; }, 60); },
   allerA: (y) => allerA(y), ouvrirPlan: () => ouvrirPlan(), retour: () => $('#retour').click(),
   voixActive: () => reglages.voix !== false,
+  // Un réglage demandé au guide, à la voix (« texte plus grand », « moins de mouvement »…).
+  reglage(v) {
+    if (v === 'taille+') reglages.taille = { 1: 1.15, 1.15: 1.3 }[reglages.taille] ?? 1.5;
+    else if (v === 'taille0') reglages.taille = 1;
+    else if (v === 'voix0') reglages.voix = false;
+    else if (v in reglages) reglages[v] = true;
+    majReglages(v);
+  },
   eveiller() { reveiller(); },
   position: () => ({ annee: etat === 'station' ? annee : null, enSalle: etat === 'station', oeuvre: cartel.ouvert?.id ?? null, lieu: etat === 'station' ? `dans la salle de l'année ${annee}` : plan.ouvert ? 'devant le plan du musée' : `devant la grande roue, réglée sur ${annee}` }),
   majSauves() { const n = souvenirs.nombre; $('#sauves').textContent = n ? `${n} souvenir${n > 1 ? 's' : ''} sur 20 sauvé${n > 1 ? 's' : ''}` : ''; },
@@ -180,13 +190,37 @@ $('#b-reglages').onclick = () => {
   d.innerHTML = `<h2 id="reglages-t" tabindex="-1" autofocus>Accessibilité et confort</h2>
     <label><span>Taille du texte</span><select data-k="taille">${[[1, 'Normale'], [1.15, 'Grande'], [1.3, 'Très grande'], [1.5, 'Maximale']].map(([v, n]) => `<option value="${v}" ${reglages.taille === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
     ${c('voix', 'Réponses du guide à voix haute')}${c('dys', 'Police adaptée à la dyslexie')}${c('contraste', 'Contraste renforcé')}${c('calme', 'Réduire les animations', 'Pas de plongée ni d’accélération')}${c('figer', 'Figer les souvenirs', 'Ils ne se troublent plus avec le temps')}${c('texte', 'Version texte', 'Tout le musée sans la 3D')}
-    ${r('volMusique', 'Volume de la musique')}${r('volEffets', 'Volume des effets')}<button type="button" class="f" id="r-fermer"><i data-forme="croix" aria-hidden="true"></i><span>Fermer</span></button>`;
+    <label><span>Réponses du guide<small>Sur l’appareil d’abord : rien ne part sur Internet quand le guide sait répondre.</small></span><select data-k="guide">${[['econome', 'Sur l’appareil d’abord'], ['local', 'Toujours sur l’appareil'], ['enligne', 'IA en ligne d’abord']].map(([v, n]) => `<option value="${v}" ${reglages.guide === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    ${r('volMusique', 'Volume de la musique')}${r('volEffets', 'Volume des effets')}<section id="hl" aria-labelledby="hl-t"></section><button type="button" class="f" id="r-fermer"><i data-forme="croix" aria-hidden="true"></i><span>Fermer</span></button>`;
   d.oninput = (e) => {
-    const k = e.target.dataset.k; if (!k) return; reglages[k] = e.target.type === 'checkbox' ? e.target.checked : +e.target.value;
-    appliquer(); sound.apply(); if (world) world.calm = reglages.calme; if (formes) formes.calme = reglages.calme; if (k === 'texte') modeTexte();
+    const k = e.target.dataset.k; if (!k) return; reglages[k] = e.target.type === 'checkbox' ? e.target.checked : k === 'guide' ? e.target.value : +e.target.value;
+    majReglages(k);
   };
+  horsLigneUI($('#hl', d));
   $('#r-fermer', d).onclick = () => d.close(); d.onclick = (e) => { if (e.target === d) d.close(); }; d.showModal(); if (world) world.flou = .8; d.onclose = () => { if (world) world.flou = plan.ouvert || temps.ouvert ? 1 : 0; };
 };
+function majReglages(k) { appliquer(); sound.apply(); if (world) world.calm = reglages.calme; if (formes) formes.calme = reglages.calme; if (k === 'texte') modeTexte(); }
+
+// Visite sans Internet : ce qu'on garde sur l'appareil, taille annoncée, et ce que le guide a épargné.
+const NOMS_PAQUETS = { musee: ['Le musée', '3D, images et narration des fiches'], ecoute: ['L’écoute', 'le guide comprend la voix sans Internet'], redac: ['La petite IA', 'elle rédige les réponses (LFM2.5, 350 M)'], 'voix-fr': ['Voix française', 'voix d’homme, embarquée'], 'voix-en': ['Voix anglaise', 'voix d’homme, embarquée'], 'voix-ar': ['Voix arabe', 'voix d’homme, embarquée'] };
+const mo = (o) => (o >= 1e6 ? `${Math.round(o / 1e6)} Mo` : `${Math.max(1, Math.round(o / 1e3))} ko`);
+async function horsLigneUI(el) {
+  const m = mesures.d, n = m.local + m.enLigne;
+  el.innerHTML = `<h3 id="hl-t">Visite sans Internet</h3><p class="desc">Gardez sur cet appareil ce dont le musée a besoin. Il marche ensuite sans réseau.</p><ul></ul>
+    <p class="desc" id="hl-m">${n ? `Réponses du guide : ${m.local} sur votre appareil (${(m.msLocal / Math.max(1, m.local)).toFixed(1)} ms en moyenne), ${m.enLigne} en ligne. Données épargnées : environ ${mo(mesures.evites)}.` : 'Le guide n’a pas encore répondu.'}</p>`;
+  const P = await paquets(), ul = $('ul', el); if (!P.length) { ul.innerHTML = '<li>Disponible sur la version en ligne du musée.</li>'; return; }
+  for (const p of P) {
+    const li = document.createElement('li'), [t, x] = NOMS_PAQUETS[p.id]; li.innerHTML = `<span><b>${t}</b><small>${x}, ${mo(p.taille)}</small></span><button type="button" class="f ligne"><span></span></button>`;
+    ul.append(li); const b = $('button', li), s = $('button span', li);
+    const maj = async () => { const v = await etatPaquet(p); b.dataset.pret = v > .999 ? 1 : 0; s.textContent = v > .999 ? 'Retirer' : 'Garder'; b.setAttribute('aria-label', `${v > .999 ? 'Retirer' : 'Garder'} : ${t}`); };
+    b.onclick = async () => {
+      if (b.dataset.pret === '1') { await oublierPaquet(p); maj(); return; }
+      b.disabled = true; try { await preparer(p, (v) => { s.textContent = `${Math.round(v * 100)} %`; }); app.annoncer(`${t} : prêt sans Internet.`); } catch { s.textContent = 'Échec, réessayer'; } b.disabled = false; maj();
+    };
+    maj();
+  }
+}
+
 $('#b-aide').onclick = () => {
   const d = $('#aide'), doigt = matchMedia('(pointer: coarse)').matches, L = [
     ['orbite', 'Choisissez une année', doigt ? 'Faites glisser la roue avec le doigt.' : 'Faites glisser la roue, ou utilisez la molette.'],
@@ -391,4 +425,6 @@ function suite() {
 // L'écran d'attente s'efface quand la scène est prête, et au plus tard après dix secondes.
 function pret() { body.classList.add('pret'); }
 setTimeout(pret, 10000);
+// Service worker : le musée s'ouvre sans Internet (version construite seulement).
+if (import.meta.env.PROD && 'serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Hors ligne indisponible :', e.message)));
 init().catch((e) => { pret(); console.error(e); $('#annonce').textContent = `Le musée n’a pas pu ouvrir : ${e.message}`; });

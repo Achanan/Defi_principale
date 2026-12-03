@@ -1,6 +1,6 @@
 // Voix du musée. Quatre moyens, essayés dans l'ordre :
 // 1. la voix d'homme du guide, calculée par notre serveur, dans 31 langues ;
-// 2. si le serveur ne parle pas : la narration enregistrée pour les fiches, la voix française embarquée pour le guide ;
+// 2. si le serveur ne parle pas : la narration enregistrée pour les fiches, la voix d'homme embarquée (fr, en, ar) pour le guide ;
 // 3. une voix installée dans le navigateur, dans la langue demandée ;
 // 4. à défaut, le texte s'affiche au rythme d'une lecture.
 const CODES = { french: 'fr', english: 'en', arabic: 'ar', spanish: 'es', german: 'de', italian: 'it', portuguese: 'pt' };
@@ -33,29 +33,42 @@ function rogner(s) {
   const m = Math.round(s.taux * .03); return { taux: s.taux, pcm: x.subarray(Math.max(0, a - m), Math.min(x.length, b + m * 2)) };
 }
 
+// Voix embarquée (Piper) : un seul travailleur, une voix par langue, chargée à la demande.
+const BASE = new URL(import.meta.env.BASE_URL, location.href).href;
+let inventaire = null;
+export const lireInventaire = () => (inventaire ||= fetch(`${BASE}ia/inventaire.json`).then((r) => (r.ok ? r.json() : {})).catch(() => ({}))).then((x) => x ?? {});
 class Moteur {
-  constructor() { this.etat = 'froid'; this.progres = 0; this.n = 0; this.att = new Map(); this.attentes = []; }
-  charger() {
-    if (this.etat !== 'froid') return;
-    try { this.w = new Worker(new URL('./voix.worker.js', import.meta.url), { type: 'module' }); } catch { this.etat = 'echec'; return; }
-    this.etat = 'charge'; this.essais = (this.essais ?? 0) + 1;
-    const bilan = (e) => {
-      if (this.etat !== 'charge') return;
-      // Un échec de chargement n'est pas définitif : on recommence, trois fois au plus.
-      if (e === 'echec' && this.essais < 3) { this.w.terminate(); this.etat = 'froid'; this.charger(); return; }
-      this.etat = e; this.attentes.splice(0).forEach((f) => f());
-    };
-    this.w.onerror = (e) => { console.warn('Voix embarquée :', e.message || 'chargement interrompu'); bilan('echec'); };
+  constructor() { this.etats = {}; this.progres = {}; this.n = 0; this.att = new Map(); this.attentes = {}; this.essais = {}; }
+  etat(l) { return this.etats[l] ?? 'froid'; }
+  // La voix existe-t-elle pour cette langue (installée par « npm run ia ») ?
+  async dispo(l) { return !!(await lireInventaire()).voix?.[l]; }
+  // Déjà gardée par le navigateur : la charger ne coûte rien en réseau.
+  async gardee(l) { try { return !!(await caches.match(`${BASE}ia/voix/${l}.onnx`)); } catch { return false; } }
+  travailleur() {
+    if (this.w) return this.w;
+    this.w = new Worker(new URL('./voix.worker.js', import.meta.url), { type: 'module' });
+    this.w.onerror = (e) => { console.warn('Voix embarquée :', e.message || 'chargement interrompu'); for (const l of Object.keys(this.etats)) if (this.etats[l] === 'charge') this.bilan(l, 'echec'); };
     this.w.onmessage = ({ data: d }) => {
-      if (d.type === 'pret') bilan('pret');
-      else if (d.type === 'echec') { console.warn('Voix embarquée indisponible :', d.erreur); bilan('echec'); }
-      else if (d.type === 'progres') this.progres = d.p;
+      if (d.type === 'pret') this.bilan(d.langue, 'pret');
+      else if (d.type === 'echec') { console.warn('Voix embarquée indisponible :', d.erreur); this.bilan(d.langue, 'echec'); }
+      else if (d.type === 'progres') this.progres[d.langue] = d.p;
       else { const a = this.att.get(d.id); this.att.delete(d.id); d.type === 'son' ? a?.ok(d) : a?.non(new Error(d.erreur)); }
     };
-    this.w.postMessage({ type: 'base', base: new URL(import.meta.env.BASE_URL, location.href).href });
+    this.w.postMessage({ type: 'base', base: BASE });
+    return this.w;
   }
-  attendre(ms) { if (this.etat !== 'charge') return Promise.resolve(); return new Promise((ok) => { this.attentes.push(ok); setTimeout(ok, ms); }); }
-  dire(texte, vitesse) { return new Promise((ok, non) => { const id = ++this.n; this.att.set(id, { ok, non }); this.w.postMessage({ type: 'dire', id, texte, vitesse }); }); }
+  bilan(l, e) {
+    // Un échec de chargement n'est pas définitif : on recommence, trois fois au plus.
+    if (e === 'echec' && (this.essais[l] ?? 0) < 3) { this.etats[l] = 'froid'; this.charger(l); return; }
+    this.etats[l] = e; (this.attentes[l] ?? []).splice(0).forEach((f) => f());
+  }
+  charger(l = 'fr') {
+    if (this.etat(l) !== 'froid') return;
+    try { this.travailleur(); } catch { this.etats[l] = 'echec'; return; }
+    this.etats[l] = 'charge'; this.essais[l] = (this.essais[l] ?? 0) + 1; this.w.postMessage({ type: 'charger', langue: l });
+  }
+  attendre(l, ms) { if (this.etat(l) !== 'charge') return Promise.resolve(); return new Promise((ok) => { (this.attentes[l] ??= []).push(ok); setTimeout(ok, ms); }); }
+  dire(texte, vitesse, langue = 'fr') { return new Promise((ok, non) => { const id = ++this.n; this.att.set(id, { ok, non }); this.travailleur().postMessage({ type: 'dire', id, texte, vitesse, langue }); }); }
 }
 
 // Le serveur dit une phrase. Deux essais avant de renoncer.
@@ -79,7 +92,7 @@ export const voix = {
   dispo: true,
   m: new Moteur(), _flux: null, ctx: null,
   // Rien à télécharger quand le serveur parle.
-  async prechauffer() { if (!await serveur.parle('fr')) this.m.charger(); },
+  async prechauffer(l = 'fr') { if (!await serveur.parle(l) && !this._locale(l) && await this.m.dispo(l)) this.m.charger(l); },
   _locale(langue) {
     if (!('speechSynthesis' in window)) return null;
     let l = []; try { l = speechSynthesis.getVoices() || []; } catch { /* rien */ }
@@ -110,20 +123,24 @@ export const voix = {
     const pret = (async () => {
       if (muet) return (f.moyen = 'muet');
       if (await serveur.parle(langue)) return (f.moyen = 'serveur');
-      const local = V._locale(langue);
-      if (langue === 'fr') { V.m.charger(); if (V.m.etat === 'charge' && !local) { surEtat?.('prepare'); await V.m.attendre(60000); } }
-      f.moyen = langue === 'fr' && V.m.etat === 'pret' ? 'piper' : local ? 'local' : 'muet'; f.local = local;
+      // Sans serveur : la voix d'homme embarquée si elle est déjà là (ou si l'appareil n'a aucune voix),
+      // sinon la voix de l'appareil, qui ne coûte rien à télécharger.
+      const local = V._locale(langue), gardee = await V.m.gardee(langue);
+      // Hors ligne, une voix qui n'a pas été gardée ne peut pas venir : on ne l'attend pas.
+      const piper = await V.m.dispo(langue) && (V.m.etat(langue) === 'pret' || gardee || (!local && navigator.onLine));
+      if (piper) { V.m.charger(langue); if (V.m.etat(langue) === 'charge') { surEtat?.('prepare'); await V.m.attendre(langue, 60000); } }
+      f.moyen = V.m.etat(langue) === 'pret' ? 'piper' : local ? 'local' : 'muet'; f.local = local;
       return f.moyen;
     })();
 
     const prendre = (p) => {
       const o = { texte: p, i: n++ };
-      const piper = () => V.m.dire(p, vitesse).catch(() => V.m.dire(p, vitesse));
+      const piper = () => V.m.dire(p, vitesse, langue).catch(() => V.m.dire(p, vitesse, langue));
       o.son = pret.then(async (m) => {
         if (m === 'piper') return piper();
         if (m !== 'serveur') return null;
         // Le serveur a lâché en route : la voix embarquée finit la phrase.
-        try { return await serveur.dire(p, langue, vitesse, o.i === 0, ctl.signal); } catch (e) { if (ctl.signal.aborted || langue !== 'fr') throw e; serveur.langues = null; V.m.charger(); await V.m.attendre(60000); return piper(); }
+        try { return await serveur.dire(p, langue, vitesse, o.i === 0, ctl.signal); } catch (e) { if (ctl.signal.aborted || !await V.m.dispo(langue)) throw e; serveur.langues = null; V.m.charger(langue); await V.m.attendre(langue, 60000); return piper(); }
       }).catch((e) => { if (!ctl.signal.aborted) console.warn('Voix :', e.message); return null; }); o.son.catch(() => {});
       file.push(o); surPhrase?.(o.i, mots(p)); tourner();
     };

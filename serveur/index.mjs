@@ -17,7 +17,7 @@ createServer((req, res) => ia(req, res, () => {
   let p; try { p = normalize(decodeURIComponent((req.url || '/').split('?')[0])); } catch { res.writeHead(400); return res.end(); }
   let f = join(dist, p === '/' ? 'index.html' : p);
   if (!f.startsWith(dist) || !existsSync(f) || !statSync(f).isFile()) { res.writeHead(404); return res.end('Introuvable'); }
-  const st = statSync(f), taille = st.size, etag = `"${taille.toString(36)}-${Math.round(st.mtimeMs).toString(36)}"`, fige = p.startsWith('/assets/') || p.startsWith('/voix/'), h = { ETag: etag, 'Content-Type': TYPES[extname(f)] ?? 'application/octet-stream', 'Accept-Ranges': 'bytes', 'Cache-Control': fige ? 'public, max-age=31536000, immutable' : /^\/(textures|modeles|audio)\//.test(p) ? 'public, max-age=86400' : 'no-cache' };
+  const st = statSync(f), taille = st.size, etag = `"${taille.toString(36)}-${Math.round(st.mtimeMs).toString(36)}"`, fige = p.startsWith('/assets/') || p.startsWith('/voix/'), h = { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'credentialless', ETag: etag, 'Content-Type': TYPES[extname(f)] ?? 'application/octet-stream', 'Accept-Ranges': 'bytes', 'Cache-Control': fige ? 'public, max-age=31536000, immutable' : /^\/(textures|modeles|audio)\//.test(p) ? 'public, max-age=86400' : 'no-cache' };
   if (req.headers['if-none-match'] === etag) { res.writeHead(304, h); return res.end(); }
   const r = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
   if (r && (r[1] || r[2])) {
