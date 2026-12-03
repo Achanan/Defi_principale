@@ -19,6 +19,7 @@ Nuit de l'Info 2026, frontend (Vite + Three.js, sans framework).
 - Sans clé ou sans réseau, le guide répond avec les fiches du musée (`reponseLocale`).
 - Voix du guide : homme, 31 langues, calculée sur le serveur (Supertonic 3, OpenRAIL-M). `npm run voix` télécharge le modèle (400 Mo) dans `modeles/`, hors du dépôt. `VOIX_GUIDE=M1` à `M5` change de voix (M3 par défaut).
 - Voix de secours, si le serveur ne parle pas : `public/voix` (Piper « siwis », CC BY 4.0, 63 Mo, téléchargée une seule fois). `scripts/build-voix.mjs` régénère le phonétiseur.
+- Narration des fiches, si le serveur ne parle pas : `public/voix/*.mp3` (Piper, voix d'homme « tom »), générée par `python scripts/voix.py fr_FR-tom-medium.onnx`.
 - Le micro exige `https` ou `localhost`.
 - Le site doit être servi par `npm start` : un hébergement de fichiers seuls n'a pas le relais IA.
 

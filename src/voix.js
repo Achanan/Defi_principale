@@ -1,6 +1,6 @@
 // Voix du musée. Quatre moyens, essayés dans l'ordre :
 // 1. la voix d'homme du guide, calculée par notre serveur, dans 31 langues ;
-// 2. la voix française embarquée dans la page, si le serveur ne parle pas ;
+// 2. si le serveur ne parle pas : la narration enregistrée pour les fiches, la voix française embarquée pour le guide ;
 // 3. une voix installée dans le navigateur, dans la langue demandée ;
 // 4. à défaut, le texte s'affiche au rythme d'une lecture.
 const CODES = { french: 'fr', english: 'en', arabic: 'ar', spanish: 'es', german: 'de', italian: 'it', portuguese: 'pt' };
@@ -99,7 +99,7 @@ export const voix = {
   niveau() {
     const f = this._flux; if (!f?.parle) return 0;
     if (f.source && this.an) { this.an.getFloatTimeDomainData(this._buf); let s = 0; for (const v of this._buf) s += v * v; return Math.min(1, Math.sqrt(s / 512) * 5); }
-    return f.moyen === 'local' ? .35 + .3 * Math.abs(Math.sin(performance.now() / 95) * Math.sin(performance.now() / 230)) : 0;
+    return f.moyen === 'local' || f.moyen === 'enregistre' ? .35 + .3 * Math.abs(Math.sin(performance.now() / 95) * Math.sin(performance.now() / 230)) : 0;
   },
 
   // Ouvre une lecture continue. On lui donne du texte, elle parle dès qu'une phrase est prête.
@@ -184,7 +184,22 @@ export const voix = {
   },
 
   // Lecture d'un texte entier (cartels).
-  lire(texte, sound, fin) { const f = this.flux(sound, { proprietaire: 'cartel', vitesse: .97, fin: () => fin?.() }); f.ajouter(`${texte} `); f.terminer(); return f; },
+  // Sans serveur, la narration enregistrée (public/voix/*.mp3) prend le relais ; sans elle, la voix embarquée.
+  async lire(texte, sound, fin, morceaux = []) {
+    this.stop(sound);
+    const f = (this._flux = { proprietaire: 'cartel', vivant: true, parle: false, moyen: 'enregistre', piste: null, lacher: null });
+    f.arreter = () => { if (!f.vivant) return; f.vivant = f.parle = false; f.piste?.pause(); f.lacher?.(false); fin?.(); };
+    let dit = false;
+    if (morceaux.length && !await serveur.parle('fr')) for (const url of morceaux) {
+      if (!f.vivant) return;
+      const ok = await new Promise((r) => { const a = (f.piste = new Audio(url)); f.lacher = r; a.onplaying = () => { if (f.vivant) { f.parle = true; sound.setDuck(.22); } }; a.onended = () => r(true); a.onerror = () => r(false); a.play().catch(() => r(false)); });
+      if (!ok) break; dit = true;
+    }
+    if (!f.vivant) return;
+    f.vivant = f.parle = false; if (this._flux === f) this._flux = null;
+    if (dit) { sound.setDuck(1); fin?.(); return; }
+    const g = this.flux(sound, { proprietaire: 'cartel', vitesse: .97, fin: () => fin?.() }); g.ajouter(`${texte} `); g.terminer();
+  },
   stop(sound, proprietaire = null) {
     const f = this._flux; if (!f || (proprietaire && f.proprietaire !== proprietaire)) return;
     this._flux = null; f.arreter(); try { speechSynthesis.cancel(); } catch { /* rien */ }

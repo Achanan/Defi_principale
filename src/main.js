@@ -371,7 +371,7 @@ async function init() {
     await Promise.all([world.prechauffer(), guide.blob.prepare]); world.after = apresImage;
     if (import.meta.env.DEV) window.__m = { world, dial, cor, tunnel, roue, app, allerA, ouvrirOeuvre, sound, guide, voix };
   } catch (err) { console.warn('3D indisponible, version texte', err); world = null; }
-  demarre = true;
+  demarre = true; requestAnimationFrame(() => requestAnimationFrame(pret));
   if (!world || reglages.texte) { body.dataset.intro = 2; modeTexte(); return; }
   // Lien direct vers une année ou une œuvre, sinon l'accueil s'ouvre de lui-même en fondu.
   const h = decodeURIComponent(location.hash.slice(1)), it = item(h), y = it?.annee ?? (/^20\d\d$/.test(h) ? +h : null);
@@ -388,4 +388,7 @@ function suite() {
   }, 400);
 }
 
-init().catch((e) => { console.error(e); $('#annonce').textContent = `Le musée n’a pas pu ouvrir : ${e.message}`; });
+// L'écran d'attente s'efface quand la scène est prête, et au plus tard après dix secondes.
+function pret() { body.classList.add('pret'); }
+setTimeout(pret, 10000);
+init().catch((e) => { pret(); console.error(e); $('#annonce').textContent = `Le musée n’a pas pu ouvrir : ${e.message}`; });

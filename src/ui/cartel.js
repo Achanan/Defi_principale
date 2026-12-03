@@ -23,7 +23,7 @@ export const cartel = {
     $('.fermer', el).onclick = () => app.fermerCartel();
     el.querySelectorAll('[data-pas]').forEach((b) => { b.onclick = () => app.etape(+b.dataset.pas); });
     const b = $('#ecouter', el);
-    if (b) { let lit = false; const dire = (x) => { b.setAttribute('aria-pressed', x); $('span', b).textContent = x ? 'Arrêter' : 'Écouter'; }; b.onclick = () => { lit = !lit; dire(lit); lit ? voix.lire(this.texte(it), app.sound, () => { lit = false; dire(false); }) : voix.stop(app.sound, 'cartel'); }; }
+    if (b) { let lit = false; const dire = (x) => { b.setAttribute('aria-pressed', x); $('span', b).textContent = x ? 'Arrêter' : 'Écouter'; }; b.onclick = () => { lit = !lit; dire(lit); lit ? voix.lire(this.texte(it), app.sound, () => { lit = false; dire(false); }, this.narration(it)) : voix.stop(app.sound, 'cartel'); }; }
     if (futur) this.vivre(it); else this.image(it);
     $('#cartel-t', el).focus({ preventScroll: true });
     clearInterval(minuterie); if (futur) { minuterie = setInterval(() => this.vivre(it), 500); }
@@ -36,6 +36,9 @@ export const cartel = {
       ? `Anticipation, ${it.annee}. ${it.titre}. ${it.resume} ${souvenirs.estSauve(it.id) ? `Racine réelle en 2026 : ${it.racine_reelle}` : ''}`
       : `${it.annee}. ${it.titre}. ${it.resume} Pourquoi c’est important : ${it.impact} Le saviez-vous ? ${it.anecdote}`;
   },
+
+  // Narration enregistrée de la fiche (scripts/voix.py).
+  narration(it) { const v = `${import.meta.env.BASE_URL}voix/${it.id}`; return it.statut === 'anticipation' && souvenirs.estSauve(it.id) ? [`${v}.mp3`, `${v}-racine.mp3`] : [`${v}.mp3`]; },
 
   actions: (lien = '') => `<div class="actions">${voix.dispo ? '<button type="button" class="f ligne" id="ecouter" aria-pressed="false"><i data-forme="lecture" aria-hidden="true"></i><span>Écouter</span></button>' : ''}${lien ? `<a class="f ligne" href="${lien}" target="_blank" rel="noopener"><i data-forme="globe" aria-hidden="true"></i><span>Wikipédia<span class="vh"> (nouvelle fenêtre)</span></span></a>` : ''}<button type="button" class="f ligne fermer"><i data-forme="croix" aria-hidden="true"></i><span>Fermer</span></button></div>`,
   pas: () => (app.visite ? `<div class="pas">${app.visite.i ? '<button type="button" class="f fleche" data-pas="-1" aria-label="Étape précédente"><i data-forme="gauche" aria-hidden="true"></i></button>' : ''}<span>Étape ${app.visite.i + 1} sur ${app.visite.n}</span>${app.visite.i < app.visite.n - 1 ? '<button type="button" class="f fleche" data-pas="1" aria-label="Étape suivante"><i data-forme="droite" aria-hidden="true"></i></button>' : ''}</div>` : ''),
