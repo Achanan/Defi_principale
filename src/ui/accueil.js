@@ -17,8 +17,8 @@ export function creerAccueil({ guide, app, sound, reglages, trou }) {
 
   // Il parle dès que le navigateur l'autorise, c'est-à-dire au premier geste du visiteur.
   function saluer(e) {
-    if (salue || !pret || reglages.muet || !app.voixActive()) return; salue = true;
-    if (e?.target?.closest?.('#guide, #barre') || !guide.libre) return;
+    if (salue || !pret || reglages.muet || !app.voixActive()) return;
+    salue = true; if (e?.target?.closest?.('#guide, #barre') || !guide.libre) return;
     voix.lire(SALUT, sound);
   }
 
@@ -43,6 +43,8 @@ export function creerAccueil({ guide, app, sound, reglages, trou }) {
 
   return {
     jouer, saluer,
+    // Lien direct vers une année : pas d'intro, mais le guide salue au premier geste.
+    armer() { pret = true; }, prevoir() { voix.prevoir?.(SALUT); },
     get enCours() { return enCours; },
     passer() { presse?.(); },
     // Un conseil par lieu, une seule fois ; « Aide » les redonne.

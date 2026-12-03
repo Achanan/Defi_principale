@@ -27,7 +27,7 @@ let joint = { quand: 0, ok: false, encours: null };
 async function internet() {
   // Un « non » se revérifie vite : au démarrage, le chargement de la voix peut retarder la réponse.
   if (Date.now() - joint.quand < (joint.ok ? 30e3 : 5e3)) return joint.ok;
-  joint.encours ||= fetch(`${API}/models`, { method: 'HEAD', signal: AbortSignal.timeout(5000) }).then(() => true, () => false).then((ok) => { joint = { quand: Date.now(), ok, encours: null }; return ok; });
+  joint.encours ||= fetch(`${API}/models`, { method: 'HEAD', signal: AbortSignal.timeout(2500) }).then(() => true, () => false).then((ok) => { joint = { quand: Date.now(), ok, encours: null }; return ok; });
   return joint.encours;
 }
 

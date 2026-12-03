@@ -8,6 +8,7 @@ export const reglages = {
   calme: calmeSysteme, figer: calmeSysteme, texte: false, ...lire('musee-reglages', {}),
 };
 export function appliquer() {
+  dispatchEvent(new Event('musee-reglages'));
   const d = document.documentElement;
   d.style.setProperty('--echelle', reglages.taille);
   d.dataset.dys = reglages.dys ? 1 : 0; d.dataset.contraste = reglages.contraste ? 1 : 0; d.dataset.calme = reglages.calme ? 1 : 0;

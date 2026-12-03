@@ -65,6 +65,7 @@ html:not([data-formes]) .f i { display: none; } html:not([data-formes]) .f.flech
 html { --rv: 0; }
 .marque { --g: 2.4; --h: 60vh; --k: calc(1 - var(--rv)); transform-origin: left top; white-space: nowrap; transform: translate(0, calc(var(--k) * var(--k) * var(--h))) scale(calc(1 + var(--g) * var(--k) * var(--k))); opacity: calc(1 - 2.7 * var(--k) * (1 - var(--k))); } .marque span { display: block; }
 body:not([data-etat='seuil']):not([data-etat='chrono']) .marque { transform: none; opacity: 1; }
+body[data-entree] .seuil-geste { font-size: 1.35rem; color: var(--acc); }
 #barre nav { opacity: clamp(0, calc((var(--rv) - .35) * 3), 1); } body:not([data-etat='seuil']):not([data-etat='chrono']) #barre nav, body.texte #barre nav, #barre nav:focus-within { opacity: 1; }
 body[data-etat='tunnel'] #barre, body[data-etat='plongee'] #barre { opacity: 0; pointer-events: none; } #barre { transition: opacity .5s, padding .45s cubic-bezier(.2, .8, .2, 1); }
 body[data-etat='tunnel'] #barre > *, body[data-etat='plongee'] #barre > * { pointer-events: none; }
@@ -222,6 +223,11 @@ body[data-etat='tunnel'] #guide[data-ouvert='0'], body[data-etat='plongee'] #gui
 .g-source { margin-top: 10px; font: 400 .86rem/1.5 var(--texte); color: var(--gris); }
 .g-source a, .g-fiche { color: inherit; font: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-decoration-color: rgb(243 196 136 / .45); text-underline-offset: 3px; }
 .g-source a:hover, .g-fiche:hover, .g-source a:focus-visible, .g-fiche:focus-visible { color: var(--acc); }
+/* Interrupteur en ligne / hors ligne : un point de lumière et un mot. */
+.g-ligne { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#g-reseau { flex: none; min-height: 40px; padding: 4px 2px; border: 0; background: none; color: var(--acc); font: 400 .92rem/1 var(--texte); cursor: pointer; }
+#g-reseau::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; border: 1px solid currentColor; background: currentColor; }
+#g-reseau[aria-checked='false'] { color: var(--ivoire); } #g-reseau[aria-checked='false']::before { background: none; } #g-reseau:hover { text-decoration: underline; text-underline-offset: 5px; }
 #guide[data-reseau='hors'] #g-etat { color: var(--acc); }
 /* Un conseil du personnage : une phrase, rien d'autre. */
 #g-bulle::before { content: ''; position: absolute; z-index: -1; inset: -26px -44px; background: radial-gradient(closest-side, rgb(0 0 0 / .96) 55%, transparent); }

@@ -102,7 +102,7 @@
   <div class="g-barre">
     <button type="button" id="g-micro" aria-pressed="false"><span class="g-corpsrond"><i class="g-anneau" aria-hidden="true"></i><canvas id="ai-blob" aria-hidden="true"></canvas></span><span id="g-legende" aria-hidden="true">Parlez-moi</span></button>
     <div class="g-corps">
-      <p id="g-etat" role="status"></p>
+      <div class="g-ligne"><p id="g-etat" role="status"></p><button type="button" id="g-reseau" role="switch" aria-checked="true">En ligne</button></div>
       <form id="g-form" autocomplete="off"><input id="g-champ" type="text" maxlength="300" enterkeyhint="send" placeholder="Écrire une question" aria-label="Écrire au guide"><button type="submit" id="g-envoyer" hidden>Envoyer</button></form>
       <div class="g-rec"><span id="g-temps">0:00</span><canvas id="g-onde" aria-hidden="true"></canvas><button type="button" id="g-jeter">Annuler</button></div>
     </div>

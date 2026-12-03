@@ -79,7 +79,7 @@ export class Sound {
   get on() { return !!this.ctx && !this.s.muet; }
 
   async start() {
-    if (this.ctx) { this.apply(); return; }
+    if (this.ctx) { this.ctx.resume().catch(() => {}); if (this.piste?.paused) this.piste.play().catch(() => {}); this.apply(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     const ctx = (this.ctx = new AC({ latencyHint: 'balanced' }));

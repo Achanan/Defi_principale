@@ -96,9 +96,14 @@ export function creerAssistant(app) {
   const pretCerveau = fetch(`${import.meta.env.BASE_URL}data/traductions.json`).then((r) => (r.ok ? r.json() : {})).catch(() => ({}))
     .then((trad) => { cerveau = creerCerveau({ data, trad }); }).catch((e) => console.warn('Cerveau local :', e));
   el.addEventListener('pointerdown', () => redacteur.charger(), { once: true });
+  // Interrupteur : « Hors ligne » = rien ne part vers l'IA en ligne, même si Internet est là.
+  const bReseau = $('#g-reseau');
+  function majReseau() { const oui = reglages.guide !== 'local', en = oui && reseau.ia; bReseau.setAttribute('aria-checked', oui); bReseau.textContent = en ? 'En ligne' : oui ? 'Pas de réseau' : 'Hors ligne'; bReseau.setAttribute('aria-label', 'Guide en ligne'); bReseau.title = oui ? 'Passer hors ligne' : 'Passer en ligne'; }
+  bReseau.onclick = async () => { reglages.guide = reglages.guide === 'local' ? 'econome' : 'local'; app.sauver(); majReseau(); app.annoncer(reglages.guide === 'local' ? 'Guide hors ligne' : 'Guide en ligne'); if (reglages.guide !== 'local') { await reseau.verifier(true); majReseau(); } };
+  setTimeout(majReseau); reseau.surChange(majReseau); addEventListener('musee-reglages', majReseau);
   reseau.verifier(); reseau.surChange(() => { if (mode === 'repos') poserMode('repos'); });
 
-  const TXT = { get repos() { return reseau.ia ? 'Une question ?' : 'Hors ligne · je réponds quand même'; }, ecoute: 'Je vous écoute', transcrit: 'Un instant', pense: 'Je réfléchis', prepare: 'Je prépare ma voix', parle: 'Je vous réponds' };
+  const TXT = { get repos() { return 'Une question ?'; }, ecoute: 'Je vous écoute', transcrit: 'Un instant', pense: 'Je réfléchis', prepare: 'Je prépare ma voix', parle: 'Je vous réponds' };
   // Ce que fait un clic sur le personnage, écrit sous lui.
   const LEG = { repos: 'Parlez-moi', ecoute: 'Touchez pour envoyer', transcrit: 'Un instant', pense: 'Je réfléchis', prepare: 'Je réfléchis', parle: 'Touchez pour arrêter' };
   function poserMode(m, t) {
@@ -235,7 +240,7 @@ export function creerAssistant(app) {
   };
   function source(r, enLigne, l, modele = false) {
     const M = MOTS[l] ?? MOTS.fr, ids = (r?.sources ?? []).slice(0, 2), it0 = ids.map(item).find((i) => i?.wikipedia);
-    const parts = [modele ? M.modele : enLigne ? M.ia : reseau.ia ? M.ici : M.hors];
+    const parts = [modele ? M.modele : enLigne ? M.ia : reseau.ia && reglages.guide !== 'local' ? M.ici : M.hors];
     if (!enLigne && r?.confiance === 'incertain') parts.push(M.doute);
     for (const id of ids) { const it = item(id); if (it) parts.push(`<button type="button" class="g-fiche" data-id="${esc(id)}">${esc(cerveau?.titre(it, l) ?? it.titre)}, ${it.annee}${it.statut === 'anticipation' ? ` (${M.fiction})` : ''}</button>`); }
     if (it0) parts.push(`<a href="https://fr.wikipedia.org/wiki/${encodeURIComponent(it0.wikipedia.replace(/ /g, '_'))}" target="_blank" rel="noopener">Wikipédia<span class="vh"> (nouvelle fenêtre)</span></a>`);
@@ -245,10 +250,10 @@ export function creerAssistant(app) {
 
   async function repondre(question, langueEntendue = null) {
     const moi = ++tour; poserMode('pense');
-    await Promise.all([pretCerveau, reseau.verifier()]); if (moi !== tour) return;
+    await Promise.all([pretCerveau, reglages.guide === 'local' ? null : Promise.race([reseau.verifier(), new Promise((ok) => setTimeout(ok, 1200))])]); if (moi !== tour) return;
     // 1. Le cerveau local répond toujours, en moins d'une milliseconde.
     if (langueEntendue) memoire.langue = langueEntendue;
-    const loc = cerveau?.repondre(question, { ...app.position(), enLigne: reseau.ia }, memoire) ?? null, langue = loc?.langue ?? langueEntendue ?? 'fr';
+    const loc = cerveau?.repondre(question, { ...app.position(), enLigne: reseau.ia && reglages.guide !== 'local' }, memoire) ?? null, langue = loc?.langue ?? langueEntendue ?? 'fr';
     // 2. L'IA en ligne seulement s'il n'est pas sûr (ou si le visiteur la préfère), et si Internet est là.
     const choix = reglages.guide ?? 'econome', enLigne = reseau.ia && choix !== 'local' && (!loc || choix === 'enligne' || loc.confiance === 'incertain');
     const m = (courant = bulle('lui', `<div class="g-attente"><i class="g-points"><b></b><b></b><b></b></i></div>`)); bas();
@@ -294,11 +299,14 @@ export function creerAssistant(app) {
     let redige = null;
     if (!enLigne && loc && ['oeuvre', 'theme'].includes(loc.intention) && loc.sources.length && loc.confiance !== 'incertain' && (redacteur.etat === 'pret' || await redacteur.gardee())) {
       const ctl = new AbortController(); m._abandon = () => ctl.abort();
-      const la = await Promise.race([redacteur.charger(), new Promise((ok) => setTimeout(ok, 10000, false))]); if (moi !== tour) return;
+      const la = await Promise.race([redacteur.charger(), new Promise((ok) => setTimeout(ok, 4000, false))]); if (moi !== tour) return;
       if (la) {
         const fiches = loc.sources.slice(0, 2).map(item).map((it) => `${cerveau.titre(it, langue)} (${it.annee}${it.statut === 'anticipation' ? ', imagined fiction' : ''}). ${['qui', 'resume', 'impact'].map((c) => cerveau.champ(it, c, langue)).filter(Boolean).join('. ')}`).join('\n');
         if (loc.sources.map(item).some((it) => it.statut === 'anticipation')) { const x = { fr: 'C’est une fiction du musée.', en: 'This is a museum fiction.', ar: 'هذا عمل خيالي من المتحف.' }[langue]; texte += `${x} `; f.ajouter(`${x} `); }
-        redige = await redacteur.rediger({ question, langue, fiches, arret: ctl.signal, surPhrase: (p) => { if (moi === tour) { texte += `${p} `; f.ajouter(`${p} `); } } }).catch((e) => { if (moi === tour) console.warn('Petit modèle :', e.message); return null; });
+        // Jamais d'attente sans fin : sept secondes, puis la fiche est lue.
+        let vu = 0, fermee = false; const garde = setTimeout(() => ctl.abort(), 7000);
+        const tache = redacteur.rediger({ question, langue, fiches, arret: ctl.signal, surPhrase: (p) => { if (moi === tour && !fermee) { vu++; texte += `${p} `; f.ajouter(`${p} `); } } }).catch((e) => { if (moi === tour) console.warn('Petit modèle :', e.message); return null; });
+        redige = await Promise.race([tache, new Promise((ok) => setTimeout(ok, 7500, null))]); fermee = true; clearTimeout(garde); if (!redige && vu) redige = { dit: vu, ms: 7500 };
         if (moi !== tour) return;
         if (redige) mesures.d.dernierModele = { ...redige, fils: redacteur.fils };
       }
@@ -307,13 +315,13 @@ export function creerAssistant(app) {
     else if (!enLigne && loc) { recu = ''; ouvert = false; for (const x of loc.actions) { if (!actions++) derniere = x; agir(x); } texte = loc.texte; f.ajouter(`${loc.texte} `); mesures.noter('local', { ms: loc.ms }); }
     else try {
       const t0 = performance.now(); let octets = 0;
-      const ctl = new AbortController(), garde = setTimeout(() => ctl.abort(), 10000); m._abandon = () => ctl.abort();
+      const ctl = new AbortController(), garde = setTimeout(() => ctl.abort(), 6000); m._abandon = () => ctl.abort();
       const corpsQ = JSON.stringify({ messages: [{ role: 'system', content: consigne(question, app.position(), langue) }, ...histo.slice(-8), { role: 'user', content: question }] }); octets += corpsQ.length;
       const rep = await fetch(`${API}chat`, { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json' }, body: corpsQ });
       if (!rep.ok || !/event-stream/.test(rep.headers.get('content-type') ?? '')) throw new Error(rep.status);
       const lec = rep.body.getReader(), dec = new TextDecoder(); let tampon = '';
       for (;;) {
-        const { done, value } = await lec.read(); if (done) break; octets += value.length; if (moi !== tour) { ctl.abort(); clearTimeout(garde); return; }
+        const { done, value } = await lec.read(); if (done) break; clearTimeout(garde); octets += value.length; if (moi !== tour) { ctl.abort(); clearTimeout(garde); return; }
         tampon += dec.decode(value, { stream: true }); const l = tampon.split('\n'); tampon = l.pop();
         for (const x of l) { if (!x.startsWith('data:')) continue; const d = x.slice(5).trim(); if (d === '[DONE]') continue; try { const c = JSON.parse(d).choices?.[0]?.delta?.content; if (c) donner(c); } catch { /* ligne incomplète */ } }
       }

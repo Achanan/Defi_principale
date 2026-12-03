@@ -25,6 +25,7 @@ const app = {
   sound,
   annoncer(t) { $('#annonce').textContent = ''; setTimeout(() => { $('#annonce').textContent = t; }, 60); },
   allerA: (y) => allerA(y), ouvrirPlan: () => ouvrirPlan(), retour: () => $('#retour').click(),
+  sauver: () => appliquer(),
   voixActive: () => reglages.voix !== false,
   // Un réglage demandé au guide, à la voix (« texte plus grand », « moins de mouvement »…).
   reglage(v) {
@@ -291,6 +292,7 @@ addEventListener('keydown', (e) => {
   if (etat === 'tunnel' && ['Escape', 'Enter', ' '].includes(e.key)) { e.preventDefault(); hater(); return; }
   if (e.key === 'Escape') { if (temps.ouvert) temps.fermer(true); else if (cartel.ouvert) app.fermerCartel(); else if (plan.ouvert) fermerPlan(); else if (etat === 'station') roue.poser(annee); return; }
   if (e.target.matches('input,select,textarea') || plan.ouvert || temps.ouvert || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!entre) return;
   if (etat === 'seuil' && ['ArrowDown', 'ArrowRight', 'Enter', ' ', 'Escape'].includes(e.key)) { accueil?.passer(); dial?.pousser(e.key === 'ArrowDown' || e.key === 'ArrowRight' ? .25 : 1); return; }
   if (e.key === 'Enter' && !e.target.closest('button,a,[role=dialog]')) { if (etat === 'chrono') partir(); else if (etat === 'station' && !cartel.ouvert) partirRoue(roue.annee); return; }
   const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (!d) return;
@@ -314,7 +316,7 @@ canvas.addEventListener('pointermove', (e) => {
     return;
   }
   const dx = e.clientX - prise.x, dy = e.clientY - prise.y; prise.x = e.clientX; prise.y = e.clientY; prise.d += Math.abs(dx) + Math.abs(dy); prise.sx += dx;
-  if (etat === 'seuil') dial.pousser((Math.abs(dx) + Math.abs(dy)) / 520);
+  if (etat === 'seuil' && entre) dial.pousser((Math.abs(dx) + Math.abs(dy)) / 520);
   if (etat === 'chrono') { dial.nudge(-dx / clamp(innerWidth * .085, 46, 130)); choisirAnnee(dial.year); }
   if (etat === 'station' && !cartel.ouvert) cor.look(dx * .0032, dy * .0022);
 });
@@ -329,7 +331,7 @@ const lacher = (e) => {
     } else arme = null;
     dial.settle(); choisirAnnee(dial.year);
   }
-  else if (etat === 'seuil') { accueil?.passer(); if (p.d < 8) dial.pousser(1); }
+  else if (etat === 'seuil') { if (!entre) return; accueil?.passer(); if (p.d < 8) dial.pousser(1); }
   else if (etat === 'station' && uneSeule() && Math.abs(p.sx ?? 0) > 34 && !cartel.ouvert) tournerOeuvre(p.sx < 0 ? 1 : -1, p.k);
   else if (etat === 'station' && p.d < 8) { const id = cor.pick(vise(e)); if (id && id !== cartel.ouvert?.id) ouvrirOeuvre(id); else if (!id) app.fermerCartel(); }
 };
@@ -338,6 +340,7 @@ addEventListener('wheel', (e) => {
   // La molette ouvre l'accueil, puis fait tourner la roue partout dans la scène, sauf dans les panneaux.
   if (plan.ouvert || temps.ouvert || $('#reglages').open || $('#aide').open || e.target.closest?.('input, select, textarea, dialog, #guide, #cartel')) return;
   e.preventDefault(); const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1, d = (Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX) * unit, now = performance.now();
+  if (!entre) return;
   if (etat === 'seuil') { accueil?.passer(); dial?.pousser(clamp(d / 1100, -.12, .12)); molette = now; elanAccueil = true; return; }
   // L'élan qui a ouvert l'accueil ne doit pas faire tourner la roue : on attend que la molette se taise.
   const pause = now - molette; molette = now; if (elanAccueil) { if (pause < 220) return; elanAccueil = false; }
@@ -381,7 +384,17 @@ let teinteUi = '', rvVu = -1;
 // ---------- Démarrage ----------
 // Le navigateur exige un geste pour le son : le premier geste, quel qu'il soit, lance la musique.
 let demarre = false, eveille = false;
-function reveiller(e) { accueil?.saluer(e); if (reglages.muet || (eveille && sound.ctx?.state === 'running')) return; eveille = true; sound.start().catch(() => {}); }
+function reveiller(e) { if (!reglages.muet && !(eveille && sound.ctx?.state === 'running')) { eveille = true; sound.start().catch(() => {}); } accueil?.saluer(e); }
+
+// Les navigateurs interdisent le son avant un geste : on attend « Cliquez pour entrer ».
+let entre = true;
+function entree() {
+  entre = false; body.dataset.entree = 1; dial._attente = Infinity;
+  return new Promise((ok) => {
+    const f = (e) => { if (e.type === 'keyup' && ['Tab', 'Shift', 'Control', 'Alt', 'Meta', 'AltGraph'].includes(e.key)) return; removeEventListener('click', f, true); removeEventListener('keyup', f, true); entre = true; delete body.dataset.entree; ok(e); };
+    addEventListener('click', f, true); addEventListener('keyup', f, true);
+  });
+}
 
 async function init() {
   if (!reglages.sonChoisi) reglages.muet = false;
@@ -391,7 +404,7 @@ async function init() {
     setTimeout(() => location.reload(), 1500);
   });
   appliquer(); majSon(); voix.preparer(); cartel.init(app); plan.init(app);
-  for (const t of ['pointerdown', 'keydown', 'touchend']) addEventListener(t, reveiller, { capture: true, passive: true });
+  for (const t of ['pointerdown', 'pointerup', 'click', 'keydown', 'touchend']) addEventListener(t, reveiller, { capture: true, passive: true });
   await charger(); app.majSauves(); guide = creerAssistant(app); accueil = creerAccueil({ guide, app, sound, reglages, trou: () => { if (dial) { dial.update(world.t, .001); const p = dial.soleilEcran(innerWidth, innerHeight); if (Number.isFinite(p.x + p.y)) return p; } return { x: innerWidth / 2, y: innerHeight * .4 }; } });
   try { await Promise.all([document.fonts.load('80px "Julius Sans One"', '2026')]); } catch { /* police de secours */ }
   const q = new URLSearchParams(location.search).get('q');
@@ -409,8 +422,9 @@ async function init() {
   if (!world || reglages.texte) { body.dataset.intro = 2; modeTexte(); return; }
   // Lien direct vers une année ou une œuvre, sinon l'accueil s'ouvre de lui-même en fondu.
   const h = decodeURIComponent(location.hash.slice(1)), it = item(h), y = it?.annee ?? (/^20\d\d$/.test(h) ? +h : null);
-  if (y >= 2006 && y <= 2046) { annee = y; dial.lever = 1; dial.poserAvance(1); await attendre(500); voyageEnCours = true; try { await plonger(y); } finally { voyageEnCours = false; } if (it) ouvrirOeuvre(it.id); body.dataset.intro = 2; suite(); return; }
-  poser('seuil'); choisirAnnee(annee); dial._attente = reglages.calme ? .4 : 4.1; dial.revele = true; accueil.jouer().then(suite, suite);
+  if (y >= 2006 && y <= 2046) { annee = y; accueil.armer(); dial.lever = 1; dial.poserAvance(1); await attendre(500); voyageEnCours = true; try { await plonger(y); } finally { voyageEnCours = false; } if (it) ouvrirOeuvre(it.id); body.dataset.intro = 2; suite(); return; }
+  poser('seuil'); choisirAnnee(annee); accueil.prevoir(); const geste = await entree();
+  dial._attente = reglages.calme ? .4 : 4.1; dial.revele = true; accueil.jouer().then(suite, suite); reveiller(geste);
 }
 
 // Le reste se prépare pendant que le visiteur découvre l'accueil.
