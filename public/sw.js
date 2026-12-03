@@ -29,7 +29,7 @@ self.addEventListener('fetch', (e) => {
   const req = e.request; if (req.method !== 'GET') return;
   const u = new URL(req.url);
   if (/(^|\.)wiki(pedia|media)\.org$/.test(u.hostname)) { e.respondWith(wiki(req)); return; }
-  if (u.origin !== location.origin || u.pathname.includes('/api/') || u.pathname.includes('/audio/')) return;
+  if (u.origin !== location.origin || u.pathname.includes('/api/') || u.pathname.includes('/audio/') || u.pathname.endsWith('/eroom')) return;
   // La page : le réseau d'abord (pour les mises à jour), la copie si le réseau manque.
   if (req.mode === 'navigate') {
     e.respondWith(fetch(req).then((r) => { const c = r.clone(); caches.open(APP).then((x) => x.put('./', c)); return r; }).catch(async () => (await caches.match(req, { ignoreSearch: true })) ?? caches.match('./')));

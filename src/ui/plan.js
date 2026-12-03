@@ -53,7 +53,7 @@ export const plan = {
   get ouvert() { return !el.hidden; },
   montrer(o, focus) {
     onglet = o;
-    el.innerHTML = `<div class="page"><h2 id="plan-t" tabindex="-1">Plan du musée</h2><nav aria-label="Sections du plan">${ONGLETS.map(([k, n]) => `<button type="button" class="f" data-onglet="${k}" aria-current="${k === o}"><i data-forme="gemme" aria-hidden="true"></i><span>${n}</span></button>`).join('')}</nav><div>${VUES[o]()}</div></div>`;
+    el.innerHTML = `<div class="page"><h2 id="plan-t" tabindex="-1">Plan du musée</h2><p class="desc">Autre défi de l’équipe : <a href="eroom" target="_blank" rel="noopener">Défi EROOM<span class="vh"> : le web plus léger (nouvelle fenêtre)</span></a></p><nav aria-label="Sections du plan">${ONGLETS.map(([k, n]) => `<button type="button" class="f" data-onglet="${k}" aria-current="${k === o}"><i data-forme="gemme" aria-hidden="true"></i><span>${n}</span></button>`).join('')}</nav><div>${VUES[o]()}</div></div>`;
     if (focus) $(`nav [data-onglet="${o}"]`, el).focus();
   },
   ouvrir() { el.hidden = false; this.montrer(onglet); el.scrollTop = 0; $('#plan-t').focus({ preventScroll: true }); },
