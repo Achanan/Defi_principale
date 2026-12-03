@@ -69,6 +69,7 @@ body:not([data-etat='seuil']):not([data-etat='chrono']) .marque { transform: non
 #lien-eroom { position: fixed; right: var(--m); bottom: max(14px, env(safe-area-inset-bottom)); z-index: 12; padding: 12px 0; color: var(--ivoire); text-underline-offset: 5px; text-decoration-color: rgb(243 196 136 / .5); text-shadow: 0 0 10px #000; } #lien-eroom:hover { color: var(--acc); }
 body:not([data-etat='seuil']):not([data-etat='chrono']) #lien-eroom, body.texte #lien-eroom { display: none; }
 @media (max-width: 700px) { body[data-etat='chrono'] #lien-eroom { bottom: 84px; } }
+body.pret #attente i { animation: none !important; }
 body[data-entree] .seuil-geste { font-size: 1.35rem; color: var(--acc); }
 #barre nav { opacity: clamp(0, calc((var(--rv) - .35) * 3), 1); } body:not([data-etat='seuil']):not([data-etat='chrono']) #barre nav, body.texte #barre nav, #barre nav:focus-within { opacity: 1; }
 body[data-etat='tunnel'] #barre, body[data-etat='plongee'] #barre { opacity: 0; pointer-events: none; } #barre { transition: opacity .5s, padding .45s cubic-bezier(.2, .8, .2, 1); }

@@ -68,6 +68,8 @@ const F = {
 };
 
 const PLANCHE = 1024;
+// Firefox recopie chaque image par le processeur, ce qui bloque toute la page : les icônes n'y bougent qu'au survol.
+const SOBRE = /firefox/i.test(navigator.userAgent);
 export class Formes {
   constructor() {
     const c = (this.c = document.createElement('canvas')), r = (this.r = new THREE.WebGLRenderer({ canvas: c, alpha: true, antialias: true, premultipliedAlpha: true })); r.setPixelRatio(1); r.setSize(PLANCHE, PLANCHE / 2, false); r.setClearColor(0, 0); r.debug.checkShaderErrors = import.meta.env.DEV; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.2; r.autoClear = false;
@@ -105,7 +107,7 @@ export class Formes {
       const sur = !H.disabled && (H.matches(':hover,:focus-visible') || !!f.champ?.matches(':focus-visible')), pr = H.matches(':active') && !H.disabled;
       const s = { h: f.h, on: f.champ?.type === 'checkbox' ? f.champ.checked : (H.getAttribute('aria-pressed') ?? H.getAttribute('aria-expanded') ?? H.getAttribute('aria-current')) === 'true' || H.dataset.on === '1', faux: H.classList.contains('faux'), v: f.champ ? (+(f.champ.dataset.v ?? f.champ.value) - f.champ.min) / (f.champ.max - f.champ.min) : 0 };
       const sig = `${s.on}${s.faux}${s.v}${H.disabled}`; if (sig !== f.sig) { f.sig = sig; f.sale = true; f.vif = t + .8; }
-      if (this.calme && !f.sale && !anime && !sur && !change && !(t < f.vif)) continue;
+      if ((this.calme || SOBRE) && !f.sale && !anime && !sur && !change && !(t < f.vif)) continue;
       const w = el.clientWidth, h = el.clientHeight; if (w < 3 || h < 3) continue;
       const pas = anime || t < f.vif ? (f._t ? Math.min(.1, t - f._t) : dt) : Math.min(.1, this._dt); f._t = t; f.sale = false;
       f.a = Math.min(1, f.a + pas * 2.6); f.h += ((sur ? 1 : 0) - f.h) * K(pas, 8); f.p += ((pr ? 1 : 0) - f.p) * K(pas, 20); s.h = f.h;

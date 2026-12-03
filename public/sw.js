@@ -32,7 +32,12 @@ self.addEventListener('fetch', (e) => {
   if (u.origin !== location.origin || u.pathname.includes('/api/') || u.pathname.includes('/audio/') || u.pathname.endsWith('/eroom')) return;
   // La page : le réseau d'abord (pour les mises à jour), la copie si le réseau manque.
   if (req.mode === 'navigate') {
-    e.respondWith(fetch(req).then((r) => { const c = r.clone(); caches.open(APP).then((x) => x.put('./', c)); return r; }).catch(async () => (await caches.match(req, { ignoreSearch: true })) ?? caches.match('./')));
+    e.respondWith(fetch(req).then((r) => { if (r.ok) { const c = r.clone(); caches.open(APP).then((x) => x.put('./', c)); } return r; }).catch(async () => (await caches.match(req, { ignoreSearch: true })) ?? caches.match('./')));
+    return;
+  }
+  // Fichiers au nom fixe et légers : toujours la dernière version, la copie seulement sans réseau.
+  if (/\.(json|webmanifest)$/.test(u.pathname) || /piper_phonemize/.test(u.pathname)) {
+    e.respondWith(fetch(req).then((r) => { if (r.ok) { const c = r.clone(); caches.open(PASSAGE).then((x) => x.put(req, c)); } return r; }).catch(async () => (await caches.match(req, { ignoreSearch: true })) ?? Response.error()));
     return;
   }
   // Le reste : la copie d'abord, le réseau sinon, et on garde ce qui passe (sauf les gros modèles, rangés à part).

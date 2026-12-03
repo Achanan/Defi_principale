@@ -15,7 +15,9 @@ const Q = [
   { msaa: 2, dof: true, taps: 12, ombres: true, riche: true, trans: .3, toile: 2.2e6, dpr: 2 },
   { msaa: 2, dof: true, taps: 8, ombres: false, riche: false, trans: .25, toile: 1.3e6, dpr: 1.5 },
 ];
-const CLE = 'musee-image-3', memoire = () => { try { return JSON.parse(localStorage.getItem(CLE)) ?? {}; } catch { return {}; } };
+// Sous Firefox, descendre plus bas rend l'image floue sans la rendre plus fluide (mesuré).
+const FIREFOX = /firefox/i.test(navigator.userAgent), BAS = FIREFOX ? .6 : .5;
+const CLE = 'musee-image-5', memoire = () => { try { return JSON.parse(localStorage.getItem(CLE)) ?? {}; } catch { return {}; } };
 
 // Départ : selon la carte graphique. L'image monte ou descend ensuite pour tenir 60 images par seconde.
 function qualiteAuto(r) {
@@ -23,6 +25,7 @@ function qualiteAuto(r) {
   const petit = matchMedia('(max-width: 760px)').matches || matchMedia('(pointer: coarse)').matches;
   if (/swiftshader|llvmpipe|software/i.test(nom)) return [3, .5];
   if (petit) return [2, .75];
+  if (FIREFOX) return [3, .75];
   if (/nvidia|geforce|rtx|radeon rx|radeon pro|apple m/i.test(nom)) return [1, .9];
   return [2, .76];
 }
@@ -99,7 +102,7 @@ export class World {
     const e = this.ech, gpu = this.chrono.ms, poser = (x) => { this.echs.set(this.active, x); this.resize(); };
     if (m > .0185 || lent > 6) {
       this._lisse = 0;
-      if (e > .5) { const x = Math.max(.5, e * (m > .03 ? .72 : .9)); this._plafond = x; poser(x); this._cooldown = .6; }
+      if (e > BAS) { const x = Math.max(BAS, e * (m > .03 ? .72 : .9)); this._plafond = x; poser(x); this._cooldown = .6; }
       else if (this.qi < Q.length - 1 && m > .0215) { this.qi++; this.echs.clear(); this.ech0 = .62; this.appliquerQualite(); this._cooldown = 1.5; }
     } else {
       this._lisse += m * 24;
