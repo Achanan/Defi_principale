@@ -13,14 +13,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
 const zips = new Map();
 const ia = relais(process.env.GROQ_API_KEY);
 
-// Le défi EROOM (dépôt Achanan/EROOM) tourne à part : /eroom y mène. EROOM_URL donne son adresse publique.
-function versEroom(req) {
-  if (process.env.EROOM_URL) return process.env.EROOM_URL;
-  const h = /^([a-z0-9.-]+|\[[0-9a-f:]+\])(:\d+)?$/i.exec(req.headers.host ?? ''); return `http://${h ? h[1] : 'localhost'}:4367/`;
-}
-
 createServer((req, res) => ia(req, res, () => {
-  if ((req.url || '').split('?')[0] === '/eroom') { res.writeHead(302, { Location: versEroom(req), 'Cache-Control': 'no-store' }); return res.end(); }
   let p; try { p = normalize(decodeURIComponent((req.url || '/').split('?')[0])); } catch { res.writeHead(400); return res.end(); }
   let f = join(dist, p === '/' ? 'index.html' : p);
   if (!f.startsWith(dist) || !existsSync(f) || !statSync(f).isFile()) { res.writeHead(404); return res.end('Introuvable'); }

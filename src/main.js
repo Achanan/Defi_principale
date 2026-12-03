@@ -384,14 +384,14 @@ let teinteUi = '', rvVu = -1;
 // ---------- Démarrage ----------
 // Le navigateur exige un geste pour le son : le premier geste, quel qu'il soit, lance la musique.
 let demarre = false, eveille = false;
-function reveiller(e) { if (e?.target?.closest?.('#lien-eroom')) return; if (!reglages.muet && !(eveille && sound.ctx?.state === 'running')) { eveille = true; sound.start().catch(() => {}); } accueil?.saluer(e); }
+function reveiller(e) { if (!reglages.muet && !(eveille && sound.ctx?.state === 'running')) { eveille = true; sound.start().catch(() => {}); } accueil?.saluer(e); }
 
 // Les navigateurs interdisent le son avant un geste : on attend « Cliquez pour entrer ».
 let entre = true;
 function entree() {
   entre = false; body.dataset.entree = 1; dial._attente = Infinity;
   return new Promise((ok) => {
-    const f = (e) => { if (e.target?.closest?.('#lien-eroom')) return; if (e.type === 'keyup' && ['Tab', 'Shift', 'Control', 'Alt', 'Meta', 'AltGraph'].includes(e.key)) return; removeEventListener('click', f, true); removeEventListener('keyup', f, true); entre = true; delete body.dataset.entree; ok(e); };
+    const f = (e) => { if (e.type === 'keyup' && ['Tab', 'Shift', 'Control', 'Alt', 'Meta', 'AltGraph'].includes(e.key)) return; removeEventListener('click', f, true); removeEventListener('keyup', f, true); entre = true; delete body.dataset.entree; ok(e); };
     addEventListener('click', f, true); addEventListener('keyup', f, true);
   });
 }
